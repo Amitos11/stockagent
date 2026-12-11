@@ -17,6 +17,7 @@ import { ResultsTable }    from "@/components/crystal/ResultsTable";
 import { SectorBreakdown } from "@/components/crystal/SectorBreakdown";
 import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
+import { AiPortfolio }     from "@/components/crystal/AiPortfolio";
 
 const WATCHLIST_KEY = "stockagent-watchlist-v1";
 
@@ -298,7 +299,9 @@ export default function DashboardPage() {
             <MetricCards rows={liveRows} scanning={scanning} tilt />
             <Tabs tab={activeTab} setTab={setActiveTab} counts={tabCounts} />
 
-            {activeTab === "sectors" ? (
+            {activeTab === "aiport" ? (
+              <AiPortfolio rows={liveRows} weights={weights} scanning={scanning} onSelect={setSelectedStock} />
+            ) : activeTab === "sectors" ? (
               <SectorBreakdown rows={filteredRows} onSelect={setSelectedStock} />
             ) : activeTab === "heatmap" ? (
               <Heatmap rows={filteredRows} onSelect={setSelectedStock} />

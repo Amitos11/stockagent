@@ -472,3 +472,24 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 /* keep the earnings badge on one line; let the price row wrap instead */
 .drawer-price-row { flex-wrap: wrap; row-gap: 10px; }
 .earn-badge { white-space: nowrap; }
+
+/* ---------- AI portfolio tab ---------- */
+.ap-panel { padding: 24px 26px; }
+.ap-intro { font-size: 14px; line-height: 1.65; color: #c5c9e8; max-width: 70ch; margin-bottom: 16px; }
+.ai-pick-kicker { display: flex; align-items: center; gap: 8px; font-family: var(--font-num); font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--indigo-2); }
+.ap-panel .ai-spark { position: static; }
+.ap-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+.ap-meta { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.ap-perf { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.ap-perf-label { font-size: 11px; color: var(--faint); font-family: var(--font-num); letter-spacing: .14em; text-transform: uppercase; }
+.ap-perf-val { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.ap-perf-val.pos, .ap-pos { color: var(--emerald); }
+.ap-perf-val.neg, .ap-neg { color: var(--red); }
+.ap-strategy { margin: 16px 0 18px; padding: 13px 16px; border-radius: 13px; font-size: 14px; line-height: 1.7; color: #dfe2f7; background: linear-gradient(150deg, rgba(99,102,241,.10), rgba(139,92,246,.05)); border: 1px solid rgba(129,140,248,.22); }
+.ap-table { min-width: 760px; }
+.ap-table tbody tr:not(.ap-reason-row) td { border-bottom: none; padding-bottom: 6px; }
+.ap-reason-row { cursor: default !important; }
+.ap-reason-row:hover { background: transparent !important; }
+.ap-reason-row td { padding-top: 0 !important; font-size: 12.5px; line-height: 1.6; color: #a9afd6; }
+.ap-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.ap-actions .ai-disclaimer { margin-top: 0; }
