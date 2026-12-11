@@ -24,8 +24,8 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
   Tech: [
     "AAPL", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "TSLA", "NFLX",
     "DIS", "CMCSA", "T", "VZ", "TMUS", "CSCO", "IBM", "DELL", "HPQ", "HPE",
-    "NTAP", "STX", "WDC", "GLW", "JNPR", "FFIV", "ANET", "MSI", "GEN",
-    "TTWO", "EA", "WBD", "PARA", "FOXA", "FOX", "OMC", "IPG", "LYV",
+    "NTAP", "STX", "WDC", "GLW", "FFIV", "ANET", "MSI", "GEN",
+    "TTWO", "EA", "WBD", "PARA", "FOXA", "FOX", "OMC", "LYV",
     "NWSA", "MTCH", "GRMN", "KEYS", "ZBRA", "TDY", "TRMB", "PTC", "CIEN",
     "WDAY",
   ],
@@ -43,11 +43,11 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
     "ORCL", "ADBE", "CRM", "NOW", "INTU", "PLTR", "CRWD", "NET", "DDOG",
     "ZS", "PANW", "FTNT", "SNOW", "MDB", "VEEV", "HUBS", "TWLO", "OKTA",
     "BILL", "GTLB", "TEAM", "DOCU", "ZM", "SHOP", "APP", "DUOL", "TTD",
-    "RBLX", "SNAP", "PINS", "U", "PATH", "S", "CFLT", "FROG", "ESTC",
+    "RBLX", "SNAP", "PINS", "U", "PATH", "S", "FROG", "ESTC",
     "DBX", "BOX", "PCOR", "BRZE", "GWRE", "MANH", "TYL", "PEGA", "APPF",
     "FICO", "ADSK", "ANSS", "CDNS", "SNPS", "EPAM", "CTSH", "ACN", "AKAM",
-    "FSLY", "DOCN", "AI", "ZI", "INFA", "SMAR", "ASAN", "MSTR", "DT",
-    "GDDY", "VRSN", "CDW", "GLOB", "BSY", "OTEX", "QTWO", "BLKB", "ALTR",
+    "FSLY", "DOCN", "AI", "GTM", "ASAN", "MSTR", "DT",
+    "GDDY", "VRSN", "CDW", "GLOB", "BSY", "OTEX", "QTWO", "BLKB", 
   ],
 
   // Healthcare — pharma, biotech, devices, payers & services
@@ -56,9 +56,9 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
     "AMGN", "ISRG", "GILD", "VRTX", "REGN", "CVS", "CI", "ELV", "HUM",
     "CNC", "MCK", "COR", "CAH", "ZTS", "BSX", "MDT", "SYK", "EW", "BDX",
     "BAX", "A", "IDXX", "IQV", "RMD", "DXCM", "ALGN", "MTD", "WST", "STE",
-    "HOLX", "RVTY", "BIO", "TECH", "PODD", "MRNA", "BIIB", "INCY", "HCA",
+    "RVTY", "BIO", "TECH", "PODD", "MRNA", "BIIB", "INCY", "HCA",
     "UHS", "DVA", "LH", "DGX", "CRL", "WAT", "COO", "ZBH", "GEHC", "SOLV",
-    "VTRS", "CTLT", "MOH", "TFX", "BMRN", "EXAS", "NBIX", "ITCI", "HALO",
+    "VTRS", "MOH", "TFX", "BMRN", "NBIX", "HALO",
     "ENSG", "CHE", "MEDP", "RGEN", "TWST", "THC",
   ],
 
@@ -80,19 +80,19 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
   // Financials — banks, payments, insurers, asset managers & exchanges
   Finance: [
     "JPM", "BAC", "WFC", "C", "GS", "MS", "V", "MA", "AXP", "BLK", "SCHW",
-    "SPGI", "MMC", "CB", "PGR", "AON", "ICE", "CME", "MCO", "PNC", "USB",
-    "TFC", "COF", "BK", "STT", "FITB", "HBAN", "RF", "CFG", "KEY", "MTB",
+    "SPGI", "MRSH", "CB", "PGR", "AON", "ICE", "CME", "MCO", "PNC", "USB",
+    "TFC", "COF", "BNY", "STT", "FITB", "HBAN", "RF", "CFG", "KEY", "MTB",
     "ALL", "TRV", "AFL", "MET", "PRU", "AIG", "ACGL", "HIG", "AJG", "BRO",
-    "WTW", "FIS", "FI", "GPN", "PYPL", "COIN", "HOOD", "SOFI", "AFRM",
+    "WTW", "FIS", "FISV", "GPN", "PYPL", "COIN", "HOOD", "SOFI", "AFRM",
     "XYZ", "NDAQ", "CBOE", "MKTX", "AMP", "RJF", "TROW", "BEN", "IVZ",
-    "NTRS", "DFS", "SYF", "FDS", "CINF", "WRB", "MKL", "GL", "AIZ",
-    "JKHY", "EWBC", "WAL", "ZION", "SNV", "OZK", "RNR",
+    "NTRS", "SYF", "FDS", "CINF", "WRB", "MKL", "GL", "AIZ",
+    "JKHY", "EWBC", "WAL", "ZION", "PNFP", "OZK", "RNR",
   ],
 
   // Energy — integrated, E&P, services & midstream
   Energy: [
     "XOM", "CVX", "COP", "SLB", "EOG", "MPC", "PSX", "VLO", "OXY", "WMB",
-    "KMI", "OKE", "HES", "DVN", "FANG", "HAL", "BKR", "TRGP",
+    "KMI", "OKE", "DVN", "FANG", "HAL", "BKR", "TRGP",
     "APA", "EQT", "LNG", "ET", "EPD", "MPLX", "PAA", "FSLR", "ENPH",
     "FE", "EIX",
   ],
@@ -111,7 +111,7 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
 
   // Israeli companies listed on US exchanges (NASDAQ/NYSE)
   Israel: [
-    "CHKP", "NICE", "MNDY", "WIX", "GLBE", "CYBR", "TEVA", "RDNT", "SEDG",
+    "CHKP", "NICE", "MNDY", "WIX", "GLBE", "TEVA", "RDNT", "SEDG",
     "FROG", "GTLB", "INMD", "NVMI", "CAMT", "ALAR",
   ],
 };
@@ -126,7 +126,7 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
 // Group, Sella Real Estate, Carasso Motors) rather than guessed.
 export const TASE_TICKERS = [
   "POLI.TA", "LUMI.TA", "DSCT.TA", "MZTF.TA", "FIBI.TA",
-  "ICL.TA", "AZRG.TA", "EMMT.TA", "DLEKG.TA", "ORL.TA",
+  "ICL.TA", "AZRG.TA", "DLEKG.TA", "ORL.TA",
   "ESLT.TA", "NICE.TA", "TEVA.TA", "NVMI.TA", "CAMT.TA",
   "ACRO.TA", "AFPR.TA", "AFRE.TA", "ALHE.TA", "AMOT.TA",
   "AMPA.TA", "ARGO.TA", "ARPT.TA", "ARYT.TA", "ASHG.TA",

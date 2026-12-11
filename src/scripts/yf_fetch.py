@@ -6,12 +6,10 @@ Deep fallback:       yfinance — fundamentals for symbols the bulk APIs miss.
 
 Usage:
   python yf_fetch.py stock        <SYMBOL>
-  python yf_fetch.py batch        <SYM1,SYM2,...>
   python yf_fetch.py stream       <SYM1,SYM2,...>
   python yf_fetch.py candles      <SYMBOL>
   python yf_fetch.py news         <SYMBOL>
   python yf_fetch.py enrich       <SYMBOL>
-  python yf_fetch.py enrich_cache <SYM1,SYM2,...>
 """
 
 import json, sys, os, time, threading
@@ -29,12 +27,9 @@ import requests
 import yfinance as yf
 
 FMP_KEY = os.environ.get("FMP_API_KEY", "")
-AV_KEY  = os.environ.get("AV_API_KEY", "")
 
-# Alpha Vantage fundamentals cache — 7-day TTL (data is quarterly)
-_PROJECT_ROOT     = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-AV_CACHE_FILE     = os.path.join(_PROJECT_ROOT, ".av-cache.json")
-AV_CACHE_TTL_SECS = 7 * 24 * 3600
+# Repo root — where runtime cache files (e.g. .outlook-cache.json) live.
+_PROJECT_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 _cffi_session = None
 try:
@@ -135,161 +130,6 @@ def _fmp_bulk(symbols: list) -> dict:
                 }
         except Exception as e:
             print(f"[fmp] error: {e}", file=sys.stderr, flush=True)
-    return out
-
-
-# ── Alpha Vantage fundamentals cache ──────────────────────────────────────────
-# AV OVERVIEW gives PE, margins, growth for any US/NASDAQ stock.
-# Rate: 25 req/day (free tier). Cache 7 days so each symbol costs 1 call/week.
-
-_av_cache: dict = {}
-
-def _load_av_cache() -> None:
-    global _av_cache
-    try:
-        if os.path.exists(AV_CACHE_FILE):
-            with open(AV_CACHE_FILE, "r") as f:
-                _av_cache = json.load(f)
-    except Exception:
-        _av_cache = {}
-
-def _save_av_cache() -> None:
-    try:
-        with open(AV_CACHE_FILE, "w") as f:
-            json.dump(_av_cache, f)
-    except Exception as e:
-        print(f"[av] save error: {e}", file=sys.stderr)
-
-def _av_fundamentals(symbol: str) -> dict:
-    """Fetch OVERVIEW from Alpha Vantage. Returns {} on quota/failure."""
-    if not AV_KEY:
-        return {}
-    try:
-        r = _session.get(
-            "https://www.alphavantage.co/query",
-            params={"function": "OVERVIEW", "symbol": symbol, "apikey": AV_KEY},
-            timeout=15,
-        )
-        if not r.ok:
-            return {}
-        d = r.json()
-        if not d or "Symbol" not in d:
-            note = d.get("Note") or d.get("Information") or ""
-            if note:
-                print(f"[av] quota: {note[:120]}", file=sys.stderr, flush=True)
-            return {}
-        mc = sf(d.get("MarketCapitalization"))
-        return {
-            "peRatio":         sf(d.get("PERatio")),
-            "forwardPE":       sf(d.get("ForwardPE")),
-            "profitMargin":    sf(d.get("ProfitMargin")),
-            "operatingMargin": sf(d.get("OperatingMarginTTM")),
-            "roe":             sf(d.get("ReturnOnEquityTTM")),
-            "revenueGrowth":   sf(d.get("QuarterlyRevenueGrowthYOY")),
-            "earningsGrowth":  sf(d.get("QuarterlyEarningsGrowthYOY")),
-            "marketCap":       mc,
-            "sector":          d.get("Sector", ""),
-            "industry":        d.get("Industry", ""),
-            "name":            d.get("Name", ""),
-        }
-    except Exception as e:
-        print(f"[av] {symbol}: {e}", file=sys.stderr, flush=True)
-        return {}
-
-def _merge_av(row: dict) -> dict:
-    """Overlay AV cached fundamentals — only fills None/empty fields."""
-    sym = row.get("symbol", "")
-    entry = _av_cache.get(sym, {})
-    av = entry.get("data", {}) if isinstance(entry, dict) else {}
-    if not av:
-        return row
-    row = dict(row)
-    for field in ("peRatio", "forwardPE", "profitMargin", "operatingMargin",
-                  "roe", "revenueGrowth", "earningsGrowth"):
-        if row.get(field) is None and av.get(field) is not None:
-            row[field] = av[field]
-    if not row.get("marketCap") and av.get("marketCap"):
-        mc = av["marketCap"]
-        row["marketCap"] = mc
-        row["marketCapDisplay"] = fmt_mc(mc, sym)
-    for field in ("sector", "industry", "name"):
-        if not row.get(field) and av.get(field):
-            row[field] = av[field]
-    return row
-
-
-# ── Yahoo Finance v7 bulk quote (no crumb needed) ─────────────────────────────
-
-def _yf_bulk(symbols: list) -> dict:
-    """Fetch quote + valuation fields for many symbols in one Yahoo request."""
-    sess = _cffi_session or _session
-    out = {}
-    for i in range(0, len(symbols), 100):
-        chunk = symbols[i:i+100]
-        if not chunk:
-            continue
-        try:
-            r = sess.get(
-                "https://query1.finance.yahoo.com/v7/finance/quote",
-                params={
-                    "symbols": ",".join(chunk),
-                    "lang": "en-US",
-                    "region": "US",
-                    "corsDomain": "finance.yahoo.com",
-                },
-                timeout=20,
-            )
-            if not r.ok:
-                print(f"[yf_bulk] HTTP {r.status_code}", file=sys.stderr, flush=True)
-                continue
-            results = ((r.json() or {}).get("quoteResponse") or {}).get("result") or []
-            for q in results:
-                sym = q.get("symbol", "")
-                if not sym:
-                    continue
-                price = sf(q.get("regularMarketPrice"))
-                if not price:
-                    continue
-                mc = sf(q.get("marketCap"))
-                out[sym] = {
-                    "symbol":   sym,
-                    "name":     q.get("longName") or q.get("shortName") or "",
-                    "price":    price,
-                    "currency": q.get("currency", "USD"),
-                    "sector":   "",
-                    "industry": "",
-                    "marketCap":        mc,
-                    "marketCapDisplay": fmt_mc(mc, sym),
-                    "peRatio":          sf(q.get("trailingPE")),
-                    "forwardPE":        sf(q.get("forwardPE")),
-                    "pegRatio":         None,
-                    "earningsGrowth":   sf(q.get("earningsGrowth")),
-                    "revenueGrowth":    sf(q.get("revenueGrowth")),
-                    "operatingMargin":  None,
-                    "profitMargin":     None,
-                    "roe":              None,
-                    "debtToEquity":     None,
-                    "currentRatio":     None,
-                    "financialCurrency": q.get("currency", "USD"),
-                    "totalRevenue":     None,
-                    "grossProfits":     None,
-                    "ebitda":           None,
-                    "netIncomeTTM":     None,
-                    "opIncomeTTM":      None,
-                    "targetMeanPrice":  None,
-                    "targetHighPrice":  sf(q.get("fiftyTwoWeekHigh")),
-                    "targetLowPrice":   sf(q.get("fiftyTwoWeekLow")),
-                    "numAnalysts":      None,
-                    "recommendationKey":  "",
-                    "recommendationMean": None,
-                    "dayChange":        sf(q.get("regularMarketChangePercent")),
-                    "fiftyTwoWeekHigh": sf(q.get("fiftyTwoWeekHigh")),
-                    "fiftyTwoWeekLow":  sf(q.get("fiftyTwoWeekLow")),
-                    "nextEarnings":     (q.get("earningsTimestamp") and
-                                         datetime.fromtimestamp(q["earningsTimestamp"], tz=timezone.utc).strftime("%Y-%m-%d")) or "",
-                }
-        except Exception as e:
-            print(f"[yf_bulk] error: {e}", file=sys.stderr, flush=True)
     return out
 
 
@@ -958,13 +798,10 @@ def _fetch_stock_inner(symbol: str) -> dict:
         raw = _fmp_bulk([symbol])
         if symbol in raw:
             return raw[symbol]
-    row = _yf_timeseries_fetch(symbol)
-    if not row.get("error") and _has_scoring_data(row):
-        return row
-    raw = _yf_bulk([symbol])
-    row = raw.get(symbol)
-    if row and _has_scoring_data(row):
-        return row
+    ts = _yf_timeseries_fetch(symbol)
+    if not ts.get("error") and _has_scoring_data(ts):
+        return ts
+    row = ts if not ts.get("error") else None
     deep = _yf_fetch(symbol)
     if not deep.get("error"):
         return deep
@@ -977,19 +814,8 @@ def _fetch_stock_inner(symbol: str) -> dict:
     return deep
 
 
-def fetch_batch(symbols: list) -> list:
-    if FMP_KEY:
-        raw = _fmp_bulk(symbols)
-        return [raw.get(s) or {"symbol": s, "error": "no data"} for s in symbols]
-    results = []
-    for sym in symbols:
-        results.append(_yf_fetch(sym))
-        time.sleep(0.35)
-    return results
-
-
 def _emit(row: dict) -> None:
-    print(json.dumps(_merge_outlook(_merge_av(row))), flush=True)
+    print(json.dumps(_merge_outlook(row)), flush=True)
 
 
 def stream_parallel(symbols: list, max_workers: int = 8) -> None:
@@ -1000,75 +826,62 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
         _save_outlook_cache()
 
 
+def _is_dead(row: dict) -> bool:
+    """Yahoo says the symbol doesn't exist / has no price (delisted, renamed)."""
+    err = (row or {}).get("error") or ""
+    return err.startswith("chart HTTP 404") or err == "no price data"
+
+
 def _stream_parallel_inner(symbols: list, max_workers: int = 8) -> None:
     """
     Scan all symbols and stream JSON rows one per line.
 
-    Data cascade:
-      1. FMP bulk   — fastest; covers ~35 US stocks with price + PE.
-      2. Yahoo v7   — blocked on cloud IPs (401) but tried anyway.
-      3. yfinance   — blocked on cloud IPs (401) but tried anyway.
-      4. AV cache   — PE, margins, growth overlaid on ALL rows (no API call during scan).
-      5. NASDAQ API — price-only fallback for US stocks with no other source.
+      1. FMP bulk — only when FMP_API_KEY is set (optional, paid).
+      2. Yahoo chart + fundamentals-timeseries (+ cached analyst outlook):
+         the main path, crumb-free, covers nearly everything.
+      3. yfinance deep fetch — only for symbols step 2 returned without
+         fundamentals (or a transient error).
 
-    The AV cache is built in the background by `enrich_cache` after each scan.
-    Once populated, NASDAQ-fetched stocks gain full fundamentals and start scoring.
+    Symbols Yahoo reports as non-existent fail immediately: running them
+    through the fallbacks cost ~8s each and never produced a scoreable row.
     """
     if not symbols:
         return
 
-    _load_av_cache()
-
-    # ── Step 1: FMP bulk ──────────────────────────────────────────────────────
-    fmp_rows: dict = {}
-    if FMP_KEY:
-        fmp_rows = _fmp_bulk(symbols)
-
-    missing_after_fmp = []
+    # ── Step 1: FMP bulk (optional) ───────────────────────────────────────────
+    fmp_rows: dict = _fmp_bulk(symbols) if FMP_KEY else {}
+    pending = []
     for sym in symbols:
-        row = fmp_rows.get(sym)
-        if row:
-            _emit(row)
+        if fmp_rows.get(sym):
+            _emit(fmp_rows[sym])
         else:
-            missing_after_fmp.append(sym)
-
-    if not missing_after_fmp:
+            pending.append(sym)
+    if not pending:
         return
 
-    # ── Step 2: Yahoo v7 bulk (may be 401-blocked on Render) ─────────────────
-    yahoo_rows = {}
-    with ThreadPoolExecutor(max_workers=min(len(missing_after_fmp), 24)) as ex:
-        futs = {ex.submit(_ts_with_outlook, sym): sym for sym in missing_after_fmp}
+    # ── Step 2: Yahoo chart + timeseries ─────────────────────────────────────
+    deep_missing: list = []
+    price_fallbacks: dict = {}
+    with ThreadPoolExecutor(max_workers=min(len(pending), 24)) as ex:
+        futs = {ex.submit(_ts_with_outlook, sym): sym for sym in pending}
         for future in as_completed(futs):
             sym = futs[future]
             try:
                 row = future.result()
             except Exception as e:
                 row = {"symbol": sym, "error": str(e)[:80]}
-            if not row.get("error"):
-                yahoo_rows[sym] = row
-
-    # If chart/timeseries misses anything, try the legacy Yahoo quote endpoint.
-    still_missing = [s for s in missing_after_fmp if s not in yahoo_rows]
-    if still_missing:
-        yahoo_rows.update(_yf_bulk(still_missing))
-
-    deep_missing = []
-    price_fallbacks: dict = {}
-    for sym in missing_after_fmp:
-        row = yahoo_rows.get(sym)
-        if row and _has_scoring_data(row):
-            _emit(row)
-        else:
-            if row:
-                price_fallbacks[sym] = row  # price available, no fundamentals
-            deep_missing.append(sym)
-
+            if not row.get("error") and _has_scoring_data(row):
+                _emit(row)
+            elif _is_dead(row):
+                print(json.dumps({"symbol": sym, "error": "not found on Yahoo (delisted or renamed?)"}), flush=True)
+            else:
+                if not row.get("error"):
+                    price_fallbacks[sym] = row  # price but no fundamentals
+                deep_missing.append(sym)
     if not deep_missing:
         return
 
-    # ── Step 3: yfinance deep-dive (may be 401-blocked on Render) ────────────
-    still_no_data: list = []
+    # ── Step 3: yfinance deep fetch ──────────────────────────────────────────
     chunk_size = 16
     for start in range(0, len(deep_missing), chunk_size):
         chunk = deep_missing[start:start + chunk_size]
@@ -1080,70 +893,14 @@ def _stream_parallel_inner(symbols: list, max_workers: int = 8) -> None:
                     row = future.result()
                 except Exception as e:
                     row = {"symbol": sym, "error": str(e)[:80]}
-                if row.get("error"):
-                    # yfinance failed — use price_fallback + AV merge if available
-                    if sym in price_fallbacks:
-                        _emit(price_fallbacks[sym])
-                    else:
-                        still_no_data.append(sym)
-                else:
+                if not row.get("error"):
                     _emit(row)
+                elif sym in price_fallbacks:
+                    _emit(price_fallbacks[sym])
+                else:
+                    print(json.dumps({"symbol": sym, "error": row.get("error") or "no data"}), flush=True)
         if start + chunk_size < len(deep_missing):
             time.sleep(1.0)
-
-    # ── Step 4: NASDAQ price + AV cache for anything still empty ─────────────
-    if still_no_data:
-        us_syms   = [s for s in still_no_data if ".TA" not in s]
-        tase_syms = [s for s in still_no_data if ".TA" in s]
-        for sym in tase_syms:
-            print(json.dumps({"symbol": sym, "error": "TASE: live price unavailable"}), flush=True)
-        if us_syms:
-            with ThreadPoolExecutor(max_workers=min(len(us_syms), 30)) as ex:
-                futs = {ex.submit(_nasdaq_price, sym): sym for sym in us_syms}
-                for future in as_completed(futs):
-                    sym = futs[future]
-                    try:
-                        price_data = future.result()
-                    except Exception:
-                        price_data = {}
-                    if price_data and price_data.get("price"):
-                        _emit({"symbol": sym, **price_data})
-                    else:
-                        print(json.dumps({"symbol": sym, "error": "no price data"}), flush=True)
-
-
-# ── AV cache enrichment (background task, fire-and-forget) ────────────────────
-
-def enrich_cache(symbols: list) -> None:
-    """
-    Fetch Alpha Vantage OVERVIEW for stale/missing symbols at 5 req/min.
-    Spawned as a detached background process after each scan — never blocks
-    the SSE stream. Saves progress every 5 symbols to survive early kills.
-    """
-    if not AV_KEY:
-        print("[av] AV_API_KEY not set — skipping", file=sys.stderr)
-        return
-    _load_av_cache()
-    now = time.time()
-    stale = [s for s in symbols
-             if s not in _av_cache
-             or _av_cache[s].get("expires_at", 0) < now]
-    if not stale:
-        print(f"[av] all {len(symbols)} symbols fresh", file=sys.stderr, flush=True)
-        return
-    print(f"[av] enriching {len(stale)}/{len(symbols)} symbols", file=sys.stderr, flush=True)
-    for i, sym in enumerate(stale):
-        data = _av_fundamentals(sym)
-        if data:
-            _av_cache[sym] = {"data": data, "expires_at": now + AV_CACHE_TTL_SECS}
-            print(f"[av] {sym}: PE={data.get('peRatio')} margin={data.get('operatingMargin')}", file=sys.stderr, flush=True)
-        else:
-            print(f"[av] {sym}: no data", file=sys.stderr, flush=True)
-        if (i % 5 == 4) or (i == len(stale) - 1):
-            _save_av_cache()
-        if i < len(stale) - 1:
-            time.sleep(12)  # 5 req/min = 1 per 12s
-    print(f"[av] done — {len(stale)} processed", file=sys.stderr, flush=True)
 
 
 # ── candles ────────────────────────────────────────────────────────────────────
@@ -1394,13 +1151,11 @@ if __name__ == "__main__":
     syms = [s.strip() for s in arg.split(",") if s.strip()]
 
     if   cmd == "stock":        print(json.dumps(fetch_stock(arg)))
-    elif cmd == "batch":        print(json.dumps(fetch_batch(syms)))
     elif cmd == "stream":       stream_parallel(syms)
     elif cmd == "candles":      print(json.dumps(fetch_candles(arg)))
     elif cmd == "earnings_batch": print(json.dumps(fetch_earnings_batch(syms)))
     elif cmd == "news":         print(json.dumps(fetch_news(arg)))
     elif cmd == "enrich":       print(json.dumps(fetch_enrich(arg)))
-    elif cmd == "enrich_cache": enrich_cache(syms)
     else:
         print(json.dumps({"error": f"unknown command: {cmd}"}))
         sys.exit(1)
