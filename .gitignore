@@ -23,3 +23,4 @@ Thumbs.db
 # Runtime cache files — not for git
 .scan-cache.json
 .av-cache.json
+.outlook-cache.json

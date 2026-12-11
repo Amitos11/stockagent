@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useState } from "react";
 import type { StockRow } from "@/lib/types";
-import { riskFlags, healthTier } from "@/lib/signals";
+import { riskFlags, healthTier, dimTier } from "@/lib/signals";
 import type { RiskFlag, HealthTier } from "@/lib/signals";
 import { SECTOR_COLORS } from "@/lib/signals";
 
@@ -247,6 +247,23 @@ export function HealthDot({ stock, showLabel = false }: { stock: StockRow; showL
     >
       <span className="health-dot" style={{ background: tier.color, boxShadow: `0 0 6px ${tier.color}` }} />
       {showLabel ? <span className="health-label num" style={{ color: tier.color }}>{tier.label}</span> : null}
+    </span>
+  );
+}
+
+/** Compact 0–100 readout for the outlook / sentiment pillars ("—" = no data). */
+export function DimPill({ value, title }: { value?: number | null; title?: string }) {
+  const t = dimTier(value);
+  if (!t || value == null) {
+    return <span className="dim-pill num none" title={`${title ?? ""}: no data`}>—</span>;
+  }
+  return (
+    <span
+      className="dim-pill num"
+      title={`${title ?? ""}: ${t.label} (${Math.round(value)}/100)`}
+      style={{ color: t.color, borderColor: t.color + "55", background: t.color + "14" }}
+    >
+      {Math.round(value)}
     </span>
   );
 }

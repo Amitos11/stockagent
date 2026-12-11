@@ -7,6 +7,8 @@ const WEIGHT_META = [
   { key: "growth" as const,       label: "Growth",       color: "#22d3ee", hint: "Revenue + EPS momentum" },
   { key: "profitability" as const, label: "Profitability", color: "#a78bfa", hint: "Margins, ROE" },
   { key: "valuation" as const,    label: "Valuation",    color: "#fbbf24", hint: "P/E vs. peers" },
+  { key: "outlook" as const,      label: "Future outlook", color: "#f472b6", hint: "Analysts' next-year growth estimates + target upside" },
+  { key: "sentiment" as const,    label: "Market sentiment", color: "#60a5fa", hint: "Momentum & trend — what the market is doing now" },
 ];
 
 interface SliderProps {
@@ -58,19 +60,23 @@ export function ControlsPanel({
   weights, setWeights, buffett, setBuffett, search, setSearch, tilt,
   onAnalyze, analyzing, analyzeError, hasExactMatch,
 }: Props) {
+  // Keep the total at 100: the other dials share the remainder in proportion
+  // to their current values (in steps of 5); rounding drift lands on the largest.
   const change = (key: keyof ScanWeights, val: number) => {
-    const others = WEIGHT_META.map((m) => m.key).filter((k) => k !== key) as [keyof ScanWeights, keyof ScanWeights];
+    const others = WEIGHT_META.map((m) => m.key).filter((k) => k !== key);
     const rest = 100 - val;
-    const sumOthers = weights[others[0]] + weights[others[1]];
-    let a: number, b: number;
-    if (sumOthers === 0) {
-      a = Math.round(rest / 2 / 5) * 5;
-      b = rest - a;
-    } else {
-      a = Math.round((weights[others[0]] / sumOthers) * rest / 5) * 5;
-      b = rest - a;
+    const sumOthers = others.reduce((s, k) => s + (weights[k] ?? 0), 0);
+    const next: ScanWeights = { ...weights, [key]: val };
+    for (const k of others) {
+      const share = sumOthers === 0 ? 1 / others.length : (weights[k] ?? 0) / sumOthers;
+      next[k] = Math.max(0, Math.round((share * rest) / 5) * 5);
     }
-    setWeights({ ...weights, [key]: val, [others[0]]: a, [others[1]]: b });
+    const drift = rest - others.reduce((s, k) => s + next[k], 0);
+    if (drift !== 0) {
+      const target = [...others].sort((a, b) => next[b] - next[a])[0];
+      next[target] = Math.max(0, next[target] + drift);
+    }
+    setWeights(next);
   };
 
   return (

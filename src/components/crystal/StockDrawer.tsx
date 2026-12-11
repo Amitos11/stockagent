@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
-import { riskFlags, readSynthesis, aiInsightTemplate } from "@/lib/signals";
+import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo } from "./primitives";
 
@@ -201,6 +201,8 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
     { label: "Growth",        val: Math.round(stock.qualityGrowth ?? 0),        w: weights.growth,       color: "#22d3ee" },
     { label: "Profitability", val: Math.round(stock.qualityProfitability ?? 0), w: weights.profitability, color: "#a78bfa" },
     { label: "Valuation",     val: Math.round(stock.qualityValuation ?? 0),     w: weights.valuation,    color: "#fbbf24" },
+    { label: "Future outlook",   val: stock.qualityOutlook != null ? Math.round(stock.qualityOutlook) : null,     w: weights.outlook,   color: "#f472b6" },
+    { label: "Market sentiment", val: stock.qualitySentiment != null ? Math.round(stock.qualitySentiment) : null, w: weights.sentiment, color: "#60a5fa" },
   ];
   return (
     <div className="pillars">
@@ -208,15 +210,15 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
         <div key={p.label} className="pillar">
           <div className="pillar-head">
             <span>{p.label}</span>
-            <span className="num" style={{ color: p.color }}>
-              {p.val}<span className="pillar-w"> · w{p.w}%</span>
+            <span className="num" style={{ color: p.val == null ? "var(--faint)" : p.color }}>
+              {p.val ?? "no data"}<span className="pillar-w"> · w{p.w}%</span>
             </span>
           </div>
           <div className="pillar-track">
             <div
               className="pillar-fill"
               style={{
-                width: p.val + "%",
+                width: (p.val ?? 0) + "%",
                 background: `linear-gradient(90deg, ${p.color}55, ${p.color})`,
                 boxShadow: `0 0 10px ${p.color}66`,
               }}
@@ -286,6 +288,18 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   const flags = useMemo(() => riskFlags(stock, sectorPEMap), [stock, sectorPEMap]);
   const read  = useMemo(() => readSynthesis(stock, flags), [stock, flags]);
   const aiText = stock.insight || aiInsightTemplate(stock);
+  const mood  = useMemo(() => sentimentRead(stock), [stock]);
+  const signedPct = (v?: number | null) =>
+    v != null ? `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%` : "—";
+  const moodStats: [string, number | undefined][] = [
+    ["1 month",  stock.momentum1m],
+    ["3 months", stock.momentum3m],
+    ["6 months", stock.momentum6m],
+    ["12 months", stock.momentum12m],
+    ["vs 50-day avg",  stock.priceVsMa50],
+    ["vs 200-day avg", stock.priceVsMa200],
+    ["vs 52-wk high",  stock.offHigh],
+  ];
 
   const pct = (v?: number | null) => (v != null ? `${(v * 100).toFixed(1)}%` : "—");
 
@@ -317,7 +331,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
     ["Op margin",  detail.operatingMargin != null ? `${(detail.operatingMargin * 100).toFixed(1)}%` : "—"],
     ["ROE",        detail.roe != null ? `${(detail.roe * 100).toFixed(1)}%` : "—"],
     ["Debt/Equity",detail.debtToEquity != null ? `${detail.debtToEquity.toFixed(0)}%` : "—"],
-    ["Mkt cap",    fmtCap(detail.marketCap)],
+    ["Mkt cap",    detail.marketCapDisplay || fmtCap(detail.marketCap)],
   ];
 
   return (
@@ -383,6 +397,27 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
           <h3 className="drawer-sec-title">Score pillars</h3>
           <Pillars stock={stock} weights={weights} />
         </section>
+
+        {mood ? (
+          <section className="drawer-sec">
+            <h3 className="drawer-sec-title">Market sentiment</h3>
+            <div className={`read-banner read-${mood.tone}`} style={{ marginBottom: 12 }}>
+              <span className="read-head">{mood.head}</span>
+              <p className="read-body">{mood.body}</p>
+            </div>
+            <div className="mood-grid">
+              {moodStats.map(([k, v]) => (
+                <div key={k} className="stat-cell">
+                  <span className="stat-k">{k}</span>
+                  <span className="stat-v num" style={{ color: v == null ? undefined : v >= 0 ? "#34d399" : "#f87171" }}>
+                    {signedPct(v)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="ai-disclaimer">Sentiment = how the market is trading the stock (trend & momentum), not a forecast.</p>
+          </section>
+        ) : null}
 
         <section className="drawer-sec">
           <h3 className="drawer-sec-title">Risk monitor</h3>
@@ -466,9 +501,20 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
           const f = detail.forecasts;
           const price = detail.price;
           const hasTarget = a?.targetMean != null && a.targetMean > 0;
-          const hasForecast = f && (f.nextQEps != null || f.nextYRevenue != null);
+          const hasForecast = f && (f.nextQEps != null || !!f.nextYRevenue || f.nextYEps != null || !!f.nextQRevenue);
           const reco = a?.recommendationKey ? RECO_LABEL[a.recommendationKey] : undefined;
-          if (!hasTarget && !hasForecast && !reco) return null;
+          // Scan-level outlook (works even when the per-stock enrich is blocked).
+          const tMean = hasTarget ? a!.targetMean! : (detail.targetMeanPrice ?? null);
+          const nB = detail.analystBuy, nH = detail.analystHold, nS = detail.analystSell;
+          const hasMix = nB != null || nH != null || nS != null;
+          const outlookCells: [string, string, number | null][] = [
+            ["Next-yr revenue growth", signedPct(detail.fwdRevenueGrowth), detail.fwdRevenueGrowth ?? null],
+            ["Next-yr EPS growth",     signedPct(detail.fwdEpsGrowth),     detail.fwdEpsGrowth ?? null],
+            ["Upside to target", tMean && price ? signedPct(tMean / price - 1) : "—", tMean && price ? tMean / price - 1 : null],
+            ["Analysts buy · hold · sell", hasMix ? `${nB ?? 0} · ${nH ?? 0} · ${nS ?? 0}` : "—", null],
+          ];
+          const hasOutlook = outlookCells.some(([, v]) => v !== "—");
+          if (!hasTarget && !hasForecast && !reco && !hasOutlook) return null;
 
           const upside = hasTarget && price ? ((a!.targetMean! - price) / price) * 100 : null;
           const gp = (g?: number | null) =>
@@ -476,7 +522,18 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
 
           return (
             <section className="drawer-sec">
-              <h3 className="drawer-sec-title">Analyst outlook</h3>
+              <h3 className="drawer-sec-title">Future outlook</h3>
+
+              {hasOutlook ? (
+                <div className="stat-grid" style={{ marginBottom: hasTarget || hasForecast ? 14 : 0 }}>
+                  {outlookCells.map(([k, v, n]) => (
+                    <div key={k} className="stat-cell">
+                      <span className="stat-k">{k}</span>
+                      <span className="stat-v num" style={{ color: n == null ? undefined : n >= 0 ? "#34d399" : "#f87171" }}>{v}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
               {hasTarget ? (
                 <div className="analyst-target">
@@ -516,7 +573,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Q rev</span>
-                      <span className="stat-v num">{fmtMoney(f!.nextQRevenue)}{gp(f!.nextQRevenueGrowth)}</span>
+                      <span className="stat-v num">{f!.nextQRevenue ? `${fmtMoney(f!.nextQRevenue)}${gp(f!.nextQRevenueGrowth)}` : "—"}</span>
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Y EPS</span>
@@ -524,7 +581,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Y rev</span>
-                      <span className="stat-v num">{fmtMoney(f!.nextYRevenue)}{gp(f!.nextYRevenueGrowth)}</span>
+                      <span className="stat-v num">{f!.nextYRevenue ? `${fmtMoney(f!.nextYRevenue)}${gp(f!.nextYRevenueGrowth)}` : "—"}</span>
                     </div>
                   </div>
                 </>

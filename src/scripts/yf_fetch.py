@@ -14,7 +14,7 @@ Usage:
   python yf_fetch.py enrich_cache <SYM1,SYM2,...>
 """
 
-import json, sys, os, time
+import json, sys, os, time, threading
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -335,7 +335,6 @@ def _currency_reported(item: dict, key: str):
 
 
 # FX rates (units of quote currency per 1 USD), cached per process.
-import threading
 _fx_cache: dict = {}
 _fx_lock = threading.Lock()
 
@@ -399,9 +398,11 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
     sess = _cffi_session or _session
     row = {"symbol": symbol}
     try:
+        # One year of daily closes in the same call — powers the market-sentiment
+        # (momentum / trend) dimension at no extra request cost.
         chart = sess.get(
             f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
-            params={"range": "1d", "interval": "1d"},
+            params={"range": "1y", "interval": "1d"},
             timeout=12,
             headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
         )
@@ -414,6 +415,12 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
         if not price:
             row["error"] = "no price data"
             return row
+        try:
+            quote = ((((result[0] or {}).get("indicators") or {}).get("quote")) or [{}])[0] or {}
+            closes = [c for c in (sf(x) for x in (quote.get("close") or [])) if c]
+        except Exception:
+            closes = []
+        momentum = _momentum(price, closes, sf((meta or {}).get("fiftyTwoWeekHigh")))
 
         now = int(time.time())
         period1 = now - 3 * 365 * 24 * 3600
@@ -503,7 +510,9 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             pe = values.get("quarterlyPeRatio")  # stale (quarter-end) but better than nothing
         if pe is not None and (pe <= 0 or pe > 2000):
             pe = None
-        prev = sf((meta or {}).get("chartPreviousClose")) or sf((meta or {}).get("previousClose"))
+        # With range=1y, chartPreviousClose is the close a YEAR ago — use the
+        # prior session's close from the series for the day change instead.
+        prev = closes[-2] if len(closes) >= 2 else sf((meta or {}).get("previousClose"))
 
         # ── Derived high-quality fundamentals ───────────────────────────────────
         equity   = _first(values, "quarterlyStockholdersEquity", "annualStockholdersEquity")
@@ -558,11 +567,173 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "fiftyTwoWeekHigh": sf((meta or {}).get("fiftyTwoWeekHigh")),
             "fiftyTwoWeekLow":  sf((meta or {}).get("fiftyTwoWeekLow")),
             "nextEarnings":     "",
+            **momentum,
         })
         return row
     except Exception as e:
         row["error"] = f"timeseries failed: {str(e)[:80]}"
         return row
+
+
+def _momentum(price, closes: list, high52) -> dict:
+    """Market-sentiment inputs from a year of daily closes (all fractions)."""
+    out = {}
+    if not price:
+        return out
+    # Yahoo occasionally carries corrupt ticks (e.g. a TASE series with one
+    # point in shekels instead of agorot → a fake 100x move). Drop anything
+    # more than 5x away from the median before computing returns.
+    if closes:
+        med = sorted(closes)[len(closes) // 2]
+        if med > 0:
+            closes = [c for c in closes if med / 5 <= c <= med * 5]
+    # Derive the 52-week high from the cleaned series too (meta can carry the same glitch).
+    if closes:
+        clean_high = max(max(closes), price)
+        if not high52 or high52 > clean_high * 1.5:
+            high52 = clean_high
+    n = len(closes)
+    def ret(days):
+        # closes[-1] is the latest session; compare against `days` sessions back.
+        if n > days and closes[-(days + 1)]:
+            return price / closes[-(days + 1)] - 1
+        return None
+    out["momentum1m"] = ret(21)
+    out["momentum3m"] = ret(63)
+    out["momentum6m"] = ret(126)
+    out["momentum12m"] = (price / closes[0] - 1) if n >= 200 and closes[0] else None
+    out["priceVsMa50"] = (price / (sum(closes[-50:]) / 50) - 1) if n >= 50 else None
+    out["priceVsMa200"] = (price / (sum(closes[-200:]) / 200) - 1) if n >= 200 else None
+    out["offHigh"] = (price / high52 - 1) if high52 and high52 > 0 else None
+    return {k: v for k, v in out.items() if v is not None}
+
+
+# ── Analyst outlook (forward estimates) — 24h file cache ───────────────────────
+# Yahoo's quoteSummary needs a crumb; yfinance's YfData handles that. It can be
+# flaky from datacenter IPs, so results are cached and failures retried later.
+# Missing outlook never penalises a stock — the scorer just skips the pillar.
+
+OUTLOOK_CACHE_FILE = os.path.join(_PROJECT_ROOT, ".outlook-cache.json")
+OUTLOOK_TTL_OK     = 24 * 3600
+OUTLOOK_TTL_FAIL   = 6 * 3600
+_outlook_cache: dict = {}
+_outlook_lock = threading.Lock()
+_outlook_loaded = False
+_yfdata = None
+
+
+def _load_outlook_cache() -> None:
+    global _outlook_cache, _outlook_loaded
+    if _outlook_loaded:
+        return
+    _outlook_loaded = True
+    try:
+        with open(OUTLOOK_CACHE_FILE) as f:
+            _outlook_cache = json.load(f)
+    except Exception:
+        _outlook_cache = {}
+
+
+def _save_outlook_cache() -> None:
+    try:
+        with _outlook_lock:
+            snapshot = dict(_outlook_cache)
+        tmp = OUTLOOK_CACHE_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(snapshot, f)
+        os.replace(tmp, OUTLOOK_CACHE_FILE)
+    except Exception:
+        pass
+
+
+def _qs_raw(d, k):
+    v = (d or {}).get(k)
+    return sf(v.get("raw")) if isinstance(v, dict) else sf(v)
+
+
+def _outlook_fetch(symbol: str):
+    """One quoteSummary call → forward growth estimates + targets + analyst mix."""
+    global _yfdata
+    try:
+        if _yfdata is None:
+            from yfinance.data import YfData
+            _yfdata = YfData()
+        j = _yfdata.get_raw_json(
+            f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}",
+            params={"modules": "earningsTrend,financialData,recommendationTrend"},
+            timeout=8,
+        )
+    except Exception:
+        return None
+    res = ((j or {}).get("quoteSummary") or {}).get("result") or []
+    if not res:
+        return None
+    r = res[0] or {}
+    fd = r.get("financialData") or {}
+    out = {
+        "targetMeanPrice":    _qs_raw(fd, "targetMeanPrice"),
+        "targetHighPrice":    _qs_raw(fd, "targetHighPrice"),
+        "targetLowPrice":     _qs_raw(fd, "targetLowPrice"),
+        "numAnalysts":        _qs_raw(fd, "numberOfAnalystOpinions"),
+        "recommendationMean": _qs_raw(fd, "recommendationMean"),
+        "recommendationKey":  fd.get("recommendationKey") if fd.get("recommendationKey") not in (None, "none") else None,
+    }
+    trends = {t.get("period"): t for t in ((r.get("earningsTrend") or {}).get("trend") or [])}
+    nxt = trends.get("+1y") or trends.get("0y") or {}
+    out["fwdEpsGrowth"] = _qs_raw(nxt, "growth") if _qs_raw(nxt, "growth") is not None \
+        else _qs_raw(nxt.get("earningsEstimate"), "growth")
+    out["fwdRevenueGrowth"] = _qs_raw(nxt.get("revenueEstimate"), "growth")
+    rt = (r.get("recommendationTrend") or {}).get("trend") or []
+    if rt:
+        t0 = rt[0] or {}
+        buy = (t0.get("strongBuy") or 0) + (t0.get("buy") or 0)
+        hold = t0.get("hold") or 0
+        sell = (t0.get("sell") or 0) + (t0.get("strongSell") or 0)
+        if buy + hold + sell > 0:
+            out.update({"analystBuy": buy, "analystHold": hold, "analystSell": sell})
+    out = {k: v for k, v in out.items() if v is not None}
+    # A response with nothing forward-looking in it counts as "no coverage".
+    return out
+
+
+def _outlook_get(symbol: str):
+    """Cached outlook for a symbol, fetching if missing or stale."""
+    _load_outlook_cache()
+    now = time.time()
+    with _outlook_lock:
+        hit = _outlook_cache.get(symbol)
+    if hit:
+        ttl = OUTLOOK_TTL_OK if hit.get("ok") else OUTLOOK_TTL_FAIL
+        if now - hit.get("ts", 0) < ttl:
+            return hit.get("data")
+    data = _outlook_fetch(symbol)
+    with _outlook_lock:
+        _outlook_cache[symbol] = {"ts": now, "ok": data is not None, "data": data}
+    return data
+
+
+def _merge_outlook(row: dict) -> dict:
+    sym = row.get("symbol")
+    if not sym:
+        return row
+    with _outlook_lock:
+        hit = _outlook_cache.get(sym)
+    data = (hit or {}).get("data") or {}
+    for k, v in data.items():
+        if v is not None:
+            row[k] = v
+    return row
+
+
+def _ts_with_outlook(symbol: str) -> dict:
+    """Fundamentals + (cached) outlook in one worker, so the scan pays max(), not sum()."""
+    row = _yf_timeseries_fetch(symbol)
+    if not row.get("error"):
+        try:
+            _outlook_get(symbol)
+        except Exception:
+            pass
+    return row
 
 
 def _nasdaq_price(symbol: str) -> dict:
@@ -713,6 +884,18 @@ def _yf_fetch(symbol: str, max_retries: int = 3) -> dict:
 # ── public API ─────────────────────────────────────────────────────────────────
 
 def fetch_stock(symbol: str) -> dict:
+    row = _fetch_stock_inner(symbol)
+    if row and not row.get("error"):
+        try:
+            _outlook_get(symbol)
+            _merge_outlook(row)
+            _save_outlook_cache()
+        except Exception:
+            pass
+    return row
+
+
+def _fetch_stock_inner(symbol: str) -> dict:
     if FMP_KEY:
         raw = _fmp_bulk([symbol])
         if symbol in raw:
@@ -747,7 +930,19 @@ def fetch_batch(symbols: list) -> list:
     return results
 
 
+def _emit(row: dict) -> None:
+    print(json.dumps(_merge_outlook(_merge_av(row))), flush=True)
+
+
 def stream_parallel(symbols: list, max_workers: int = 8) -> None:
+    _load_outlook_cache()
+    try:
+        _stream_parallel_inner(symbols, max_workers)
+    finally:
+        _save_outlook_cache()
+
+
+def _stream_parallel_inner(symbols: list, max_workers: int = 8) -> None:
     """
     Scan all symbols and stream JSON rows one per line.
 
@@ -775,7 +970,7 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
     for sym in symbols:
         row = fmp_rows.get(sym)
         if row:
-            print(json.dumps(_merge_av(row)), flush=True)
+            _emit(row)
         else:
             missing_after_fmp.append(sym)
 
@@ -785,7 +980,7 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
     # ── Step 2: Yahoo v7 bulk (may be 401-blocked on Render) ─────────────────
     yahoo_rows = {}
     with ThreadPoolExecutor(max_workers=min(len(missing_after_fmp), 24)) as ex:
-        futs = {ex.submit(_yf_timeseries_fetch, sym): sym for sym in missing_after_fmp}
+        futs = {ex.submit(_ts_with_outlook, sym): sym for sym in missing_after_fmp}
         for future in as_completed(futs):
             sym = futs[future]
             try:
@@ -805,7 +1000,7 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
     for sym in missing_after_fmp:
         row = yahoo_rows.get(sym)
         if row and _has_scoring_data(row):
-            print(json.dumps(_merge_av(row)), flush=True)
+            _emit(row)
         else:
             if row:
                 price_fallbacks[sym] = row  # price available, no fundamentals
@@ -830,11 +1025,11 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
                 if row.get("error"):
                     # yfinance failed — use price_fallback + AV merge if available
                     if sym in price_fallbacks:
-                        print(json.dumps(_merge_av(price_fallbacks[sym])), flush=True)
+                        _emit(price_fallbacks[sym])
                     else:
                         still_no_data.append(sym)
                 else:
-                    print(json.dumps(_merge_av(row)), flush=True)
+                    _emit(row)
         if start + chunk_size < len(deep_missing):
             time.sleep(1.0)
 
@@ -854,7 +1049,7 @@ def stream_parallel(symbols: list, max_workers: int = 8) -> None:
                     except Exception:
                         price_data = {}
                     if price_data and price_data.get("price"):
-                        print(json.dumps(_merge_av({"symbol": sym, **price_data})), flush=True)
+                        _emit({"symbol": sym, **price_data})
                     else:
                         print(json.dumps({"symbol": sym, "error": "no price data"}), flush=True)
 

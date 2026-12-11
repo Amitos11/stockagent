@@ -27,6 +27,46 @@ function normValuation(row: StockRow): number {
   return Math.max(0, 0.05 - (pe - 40) * 0.001);
 }
 
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+/** Linear map: `lo` → 0, `hi` → 1, clamped. */
+const ramp = (x: number, lo: number, hi: number) => clamp01((x - lo) / (hi - lo));
+const avg = (xs: (number | null)[]): number | null => {
+  const v = xs.filter((x): x is number => x != null && Number.isFinite(x));
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+/**
+ * Future outlook (0–1) — what analysts expect from here: next-year revenue and
+ * EPS growth, upside to the mean price target, and the buy/sell consensus.
+ * Returns null when there's no analyst coverage (pillar is then skipped).
+ */
+export function normOutlook(row: StockRow): number | null {
+  const rev = row.fwdRevenueGrowth != null ? ramp(row.fwdRevenueGrowth, 0, 0.25) : null;
+  const eps = row.fwdEpsGrowth != null ? ramp(row.fwdEpsGrowth, 0, 0.30) : null;
+  const upside =
+    row.targetMeanPrice != null && row.targetMeanPrice > 0 && row.price
+      ? ramp(row.targetMeanPrice / row.price - 1, 0, 0.40)
+      : null;
+  // Yahoo scale: 1 = strong buy … 5 = strong sell.
+  const consensus = row.recommendationMean != null ? ramp(4 - row.recommendationMean, 0, 3) : null;
+  return avg([rev, eps, upside, consensus]);
+}
+
+/**
+ * Market sentiment (0–1) — how the market is actually trading the stock:
+ * long-term trend (vs 200-day average), 3-month and 1-month momentum, and
+ * distance from the 52-week high. Strong fundamentals + low sentiment is the
+ * "market is selling it anyway" case (e.g. a sector-wide sell-off).
+ */
+export function normSentiment(row: StockRow): number | null {
+  return avg([
+    row.priceVsMa200 != null ? ramp(row.priceVsMa200, -0.15, 0.15) : null,
+    row.momentum3m   != null ? ramp(row.momentum3m, -0.20, 0.20) : null,
+    row.momentum1m   != null ? ramp(row.momentum1m, -0.10, 0.10) : null,
+    row.offHigh      != null ? ramp(row.offHigh, -0.40, 0) : null,
+  ]);
+}
+
 export function scoreGrowth(row: StockRow, weight: number): number {
   return normGrowth(row) * weight;
 }
@@ -65,11 +105,33 @@ export function financialHealthFactor(row: StockRow): number {
  * client-side re-ranking when the user changes weights after a scan.
  */
 export function computeWeightedScore(row: StockRow, weights: ScanWeights): number {
-  const qg = row.qualityGrowth ?? 0;
-  const qp = row.qualityProfitability ?? 0;
-  const qv = row.qualityValuation ?? 0;
-  const base = (qg * weights.growth + qp * weights.profitability + qv * weights.valuation) / 100;
-  return base * (row.healthFactor ?? financialHealthFactor(row));
+  return weightedParts(
+    row.qualityGrowth ?? 0, row.qualityProfitability ?? 0, row.qualityValuation ?? 0,
+    row.qualityOutlook ?? null, row.qualitySentiment ?? null, weights,
+  ).base * (row.healthFactor ?? financialHealthFactor(row));
+}
+
+/**
+ * Weighted blend of the pillar qualities (each 0–100). The three fundamental
+ * pillars always count (missing data = 0, as before). Outlook and sentiment
+ * are skipped — removed from the denominator — when a stock has no data for
+ * them, so a small cap without analyst coverage isn't dragged down for it.
+ */
+function weightedParts(
+  qg: number, qp: number, qv: number,
+  qo: number | null, qs: number | null,
+  w: ScanWeights,
+) {
+  const wo = qo != null ? (w.outlook ?? 0) : 0;
+  const ws = qs != null ? (w.sentiment ?? 0) : 0;
+  const den = w.growth + w.profitability + w.valuation + wo + ws;
+  if (den <= 0) return { base: 0, sg: 0, sp: 0, sv: 0, so: 0, ss: 0 };
+  const sg = (qg * w.growth) / den;
+  const sp = (qp * w.profitability) / den;
+  const sv = (qv * w.valuation) / den;
+  const so = qo != null ? (qo * wo) / den : 0;
+  const ss = qs != null ? (qs * ws) / den : 0;
+  return { base: sg + sp + sv + so + ss, sg, sp, sv, so, ss };
 }
 
 /** Enough data to score meaningfully */
@@ -87,20 +149,26 @@ export function applyScores(row: StockRow, weights: ScanWeights): StockRow {
   const qg = normGrowth(row) * 100;
   const qp = normProfitability(row) * 100;
   const qv = normValuation(row) * 100;
-  const sg = (qg * weights.growth) / 100;
-  const sp = (qp * weights.profitability) / 100;
-  const sv = (qv * weights.valuation) / 100;
+  const no = normOutlook(row);
+  const ns = normSentiment(row);
+  const qo = no != null ? no * 100 : null;
+  const qs = ns != null ? ns * 100 : null;
+  const p = weightedParts(qg, qp, qv, qo, qs, weights);
   const hf = financialHealthFactor(row);
   return {
     ...row,
     qualityGrowth: qg,
     qualityProfitability: qp,
     qualityValuation: qv,
-    scoreGrowth: sg,
-    scoreProfitability: sp,
-    scoreValuation: sv,
+    qualityOutlook: qo,
+    qualitySentiment: qs,
+    scoreGrowth: p.sg,
+    scoreProfitability: p.sp,
+    scoreValuation: p.sv,
+    scoreOutlook: p.so,
+    scoreSentiment: p.ss,
     healthFactor: hf,
-    score: (sg + sp + sv) * hf,
+    score: p.base * hf,
   };
 }
 

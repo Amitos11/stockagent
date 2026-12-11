@@ -82,6 +82,18 @@ export function riskFlags(s: StockRow, sectorPEMap: Record<string, number>): Ris
     });
   }
 
+  const qs = s.qualitySentiment;
+  if (qs != null && qs < 25) {
+    const bits: string[] = [];
+    if (s.momentum3m != null) bits.push(`3m ${(s.momentum3m * 100).toFixed(0)}%`);
+    if (s.priceVsMa200 != null) bits.push(`${(s.priceVsMa200 * 100).toFixed(0)}% vs 200-day avg`);
+    flags.push({
+      label: "Selling pressure",
+      sev: qs < 10 ? 2 : 1,
+      detail: bits.join(" · ") || "Weak price trend",
+    });
+  }
+
   const low = s.fiftyTwoWeekLow;
   const price = s.price;
   if (low != null && price != null && price < low * 1.08) {
@@ -192,6 +204,68 @@ export function aiInsightTemplate(s: StockRow): string {
     de != null ? (de < 50 ? "a conservative balance sheet" : "elevated leverage worth monitoring") : "balance sheet data limited";
 
   return `${name}: ${revPart}; ${omPart}; and ${pePart}. Debt-to-equity of ${de?.toFixed(0) ?? "N/A"}% indicates ${deStr}. Next earnings ${s.nextEarnings ?? "TBD"}.`;
+}
+
+/** Tier for the 0–100 outlook / sentiment pillars (null = no data). */
+export function dimTier(q?: number | null): { label: string; color: string } | null {
+  if (q == null) return null;
+  if (q >= 65) return { label: "Strong", color: "#34d399" };
+  if (q >= 40) return { label: "Neutral", color: "#fbbf24" };
+  return { label: "Weak", color: "#f87171" };
+}
+
+/** Fundamentals-only quality (growth/profitability/valuation, equal weight). */
+export function fundamentalQuality(s: StockRow): number {
+  return ((s.qualityGrowth ?? 0) + (s.qualityProfitability ?? 0) + (s.qualityValuation ?? 0)) / 3;
+}
+
+export interface SentimentRead {
+  tone: "good" | "mixed" | "bad";
+  head: string;
+  body: string;
+}
+
+/**
+ * Plain-language read of how the market's mood lines up with the company's
+ * fundamentals and analysts' expectations. Returns null without sentiment data.
+ */
+export function sentimentRead(s: StockRow): SentimentRead | null {
+  const qs = s.qualitySentiment;
+  if (qs == null) return null;
+  const fq = fundamentalQuality(s);
+  const qo = s.qualityOutlook;
+  const strongBiz = fq >= 55 || (qo != null && qo >= 65);
+  const weakBiz = fq < 35 && (qo == null || qo < 40);
+
+  if (qs < 35 && strongBiz) {
+    return {
+      tone: "mixed",
+      head: "Market is selling a strong business",
+      body:
+        "Fundamentals and analyst expectations are solid, but the price trend is negative. " +
+        "This can be an opportunity (sentiment overshooting) or an early warning the numbers " +
+        "don't show yet — check the news for the reason behind the selling before acting.",
+    };
+  }
+  if (qs >= 65 && weakBiz) {
+    return {
+      tone: "mixed",
+      head: "Price is running ahead of the numbers",
+      body:
+        "The stock has strong momentum but weak fundamentals and outlook. Moves like this are " +
+        "often driven by hype or speculation and can reverse quickly.",
+    };
+  }
+  if (qs >= 65) {
+    return { tone: "good", head: "Market agrees", body: "Positive trend and momentum line up with the fundamentals." };
+  }
+  if (qs < 35 && weakBiz) {
+    return { tone: "bad", head: "Weak business, weak trend", body: "Both the numbers and the price action are negative." };
+  }
+  if (qs < 35) {
+    return { tone: "bad", head: "Negative market mood", body: "The price trend is negative and the fundamentals don't stand out enough to offset it." };
+  }
+  return { tone: "mixed", head: "Neutral market mood", body: "No strong buying or selling trend right now." };
 }
 
 export interface HealthTier {

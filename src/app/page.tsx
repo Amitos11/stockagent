@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
 import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
+import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
 import { buildSectorPEMap } from "@/lib/signals";
 import { ALL_TICKERS, BUFFETT_QUOTES } from "@/lib/tickers";
@@ -58,7 +59,7 @@ export default function DashboardPage() {
   const [search, setSearch]               = useState("");
   const [heroCollapsed, setHeroCollapsed] = useState(false);
   const [watchlist, setWatchlist]         = useState<Set<string>>(new Set());
-  const [weights, setWeights]             = useState<ScanWeights>({ growth: 34, profitability: 33, valuation: 33 });
+  const [weights, setWeights]             = useState<ScanWeights>(DEFAULT_WEIGHTS);
   const [analyzing, setAnalyzing]         = useState(false);
   const [analyzeError, setAnalyzeError]   = useState("");
   const [earningsMap, setEarningsMap]     = useState<Record<string, EarningsHistory>>({});
@@ -96,6 +97,8 @@ export default function DashboardPage() {
       growth:        String(weights.growth),
       profitability: String(weights.profitability),
       valuation:     String(weights.valuation),
+      outlook:       String(weights.outlook),
+      sentiment:     String(weights.sentiment),
       limit:         scanSize === "All" ? "9999" : String(scanSize),
     });
 
@@ -150,6 +153,8 @@ export default function DashboardPage() {
         growth:        String(weights.growth),
         profitability: String(weights.profitability),
         valuation:     String(weights.valuation),
+        outlook:       String(weights.outlook),
+        sentiment:     String(weights.sentiment),
       });
       const res = await fetch(`/api/stock/${encodeURIComponent(sym)}?${qs}`);
       const row: StockRow = await res.json();

@@ -4,6 +4,7 @@ import { applyScores, generateInsight, isValuePlay } from "@/lib/scoring";
 import { getStock, putStock } from "@/lib/stockCache";
 import { getSector } from "@/lib/tickers";
 import type { ScanWeights, StockRow } from "@/lib/types";
+import { parseWeights } from "@/lib/types";
 
 // A row counts as "fully enriched" only when it actually carries detail data.
 // An empty `quarterly: {}` is truthy but useless, and Yahoo intermittently
@@ -24,11 +25,7 @@ export async function GET(
 ) {
   const { symbol } = await params;
   const url = new URL(req.url);
-  const weights: ScanWeights = {
-    growth:        Number(url.searchParams.get("growth")        ?? 33),
-    profitability: Number(url.searchParams.get("profitability") ?? 33),
-    valuation:     Number(url.searchParams.get("valuation")     ?? 34),
-  };
+  const weights: ScanWeights = parseWeights((k) => url.searchParams.get(k));
 
   const sym = symbol.toUpperCase();
 

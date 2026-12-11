@@ -11,6 +11,7 @@ import { ALL_TICKERS, ISRAELI_TICKERS, getSector } from "@/lib/tickers";
 import { hasMinData, applyScores, generateInsight, isValuePlay } from "@/lib/scoring";
 import { putStock } from "@/lib/stockCache";
 import type { ScanWeights, StockRow, ScanResult } from "@/lib/types";
+import { parseWeights } from "@/lib/types";
 
 // ── Persistent file cache ─────────────────────────────────────────────────────
 
@@ -19,7 +20,10 @@ const CACHE_FILE   = join(process.cwd(), ".scan-cache.json");
 const CACHE_TTL_MS = 120 * 60 * 1000; // 2 hours — first scan ~90s, then instant
 const memCache     = new Map<string, CacheEntry>();
 
-function cacheKey(w: ScanWeights, limit: number) { return `${w.growth}:${w.profitability}:${w.valuation}@${limit}`; }
+// v2: includes outlook/sentiment weights (and rows now carry momentum + outlook).
+function cacheKey(w: ScanWeights, limit: number) {
+  return `v2:${w.growth}:${w.profitability}:${w.valuation}:${w.outlook}:${w.sentiment}@${limit}`;
+}
 
 function loadCache() {
   try {
@@ -73,11 +77,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const weights: ScanWeights = {
-    growth:        Number(sp.get("growth")        ?? 33),
-    profitability: Number(sp.get("profitability") ?? 33),
-    valuation:     Number(sp.get("valuation")     ?? 34),
-  };
+  const weights: ScanWeights = parseWeights((k) => sp.get(k));
 
   // How many tickers to scan. Larger = slower but broader coverage.
   // Clamp to [1, full universe]; default to the full universe.
