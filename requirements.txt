@@ -1,3 +1,4 @@
 yfinance==0.2.54
 requests
 curl_cffi
+certifi>=2026.11.20

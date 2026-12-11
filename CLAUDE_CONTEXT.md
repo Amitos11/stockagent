@@ -43,7 +43,7 @@ This installs yfinance into `src/scripts/_pylibs/` at startup so Python can impo
 | `src/app/api/news/[symbol]/route.ts` | NewsAPI proxy route |
 | `src/app/api/candles/[symbol]/route.ts` | Candle history route |
 | `src/app/globals.css` | Global CSS including custom range slider styles |
-| `.env.local` | `NEWS_API_KEY=47d467bac8cc472e8fce33401d2900d8` |
+| `.env.local` | `NEWS_API_KEY=<set in .env.local / Render env — never commit>` |
 | `requirements.txt` | `yfinance==0.2.54` |
 
 ---
