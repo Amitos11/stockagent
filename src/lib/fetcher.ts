@@ -51,15 +51,6 @@ export async function fetchStock(symbol: string): Promise<StockRow> {
   }
 }
 
-export async function fetchBatch(symbols: string[]): Promise<StockRow[]> {
-  try {
-    const data = await runPython("batch", symbols.join(","), 120_000) as StockRow[];
-    return Array.isArray(data) ? data : [];
-  } catch (err) {
-    return symbols.map((s) => ({ symbol: s, error: String(err).slice(0, 80) }));
-  }
-}
-
 export async function fetchCandleHistory(symbol: string): Promise<CandleData[]> {
   try {
     const data = await runPython("candles", symbol, 20_000) as CandleData[];

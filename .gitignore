@@ -24,3 +24,6 @@ Thumbs.db
 .scan-cache.json
 .av-cache.json
 .outlook-cache.json
+tsconfig.tsbuildinfo
+__pycache__/
+*.pyc
