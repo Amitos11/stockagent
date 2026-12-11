@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import { Sora, Instrument_Sans, Spline_Sans_Mono } from "next/font/google";
+import { Sora, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
+// Two families: Sora for headings and the big numbers (score, price),
+// IBM Plex Sans for everything else — it has true tabular figures, so columns
+// of numbers line up without falling back to a monospace face.
 const sora = Sora({
   subsets: ["latin"],
   display: "swap",
@@ -9,23 +12,16 @@ const sora = Sora({
   weight: ["500", "600", "700"],
 });
 
-const instrument = Instrument_Sans({
+const plex = IBM_Plex_Sans({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-instrument",
-  weight: ["400", "500", "600"],
-});
-
-const splineMono = Spline_Sans_Mono({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-spline-mono",
+  variable: "--font-plex",
   weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
-  title: "StockAgent — Crystal Markets",
-  description: "Live market screener — scan US & Israeli stocks, weighted by growth, profitability and valuation.",
+  title: "StockAgent",
+  description: "Find quality stocks and spot the risk first. Scores US and Israeli stocks on growth, profitability, valuation, analyst outlook and market sentiment.",
 };
 
 export default function RootLayout({
@@ -34,7 +30,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${sora.variable} ${instrument.variable} ${splineMono.variable}`}>
+    <html lang="en" className={`${sora.variable} ${plex.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useEffect, useState } from "react";
-import type { StockRow } from "@/lib/types";
+import type { StockRow, ScanWeights } from "@/lib/types";
+import { PILLARS } from "@/lib/pillars";
+import { scoreParts } from "@/lib/scoring";
 import { riskFlags, healthTier, dimTier } from "@/lib/signals";
 import type { RiskFlag, HealthTier } from "@/lib/signals";
-import { SECTOR_COLORS } from "@/lib/signals";
 
 /* ── Tilt glass card ─────────────────────────────────────────────────────── */
 interface TiltCardProps {
@@ -51,13 +52,13 @@ export function TiltCard({ children, className = "", style, disabled, onClick }:
 /* ── Company logo (FMP image-stock, no API key needed) ───────────────────── */
 export function CompanyLogo({ symbol, sector, size = 26 }: { symbol: string; sector?: string; size?: number }) {
   const [failed, setFailed] = useState(false);
-  const c = SECTOR_COLORS[sector ?? ""] ?? "#94a3b8";
+  void sector; // kept in the signature for callers; the fallback is neutral now
 
   if (failed) {
     return (
       <span
         className="company-logo-fallback"
-        style={{ width: size, height: size, color: c, background: c + "18", borderColor: c + "30" }}
+        style={{ width: size, height: size }}
         aria-hidden="true"
       >
         {symbol.charAt(0)}
@@ -78,13 +79,11 @@ export function CompanyLogo({ symbol, sector, size = 26 }: { symbol: string; sec
 }
 
 /* ── Sector chip ─────────────────────────────────────────────────────────── */
+// Neutral on purpose: saturated colour is reserved for the five pillars, and a
+// violet "Tech" chip next to a violet "Profitability" arc would read as related.
 export function SectorChip({ sector }: { sector?: string }) {
-  const c = SECTOR_COLORS[sector ?? ""] ?? "#94a3b8";
   return (
-    <span
-      className="sector-chip"
-      style={{ color: c, borderColor: c + "44", background: c + "14" }}
-    >
+    <span className="sector-chip">
       {sector ?? "—"}
     </span>
   );
@@ -96,7 +95,7 @@ export function ScorePill({ score }: { score: number }) {
   return (
     <span
       className="score-pill"
-      style={{ color: c, background: c + "1a", boxShadow: `0 0 14px ${c}33, inset 0 0 0 1px ${c}40` }}
+      style={{ color: c, background: c + "14", boxShadow: `inset 0 0 0 1px ${c}40` }}
     >
       {Math.round(score)}
     </span>
@@ -189,9 +188,15 @@ export function WatchStar({ on, onToggle, size = 15 }: { on: boolean; onToggle: 
   );
 }
 
-/* ── Trend arrow — Feature 2 deferred, always shows "—" ─────────────────── */
-export function TrendArrow() {
-  return <span className="trend-arrow num dim">—</span>;
+/* ── 3-month price move (from the scan's daily-close history) ─────────── */
+export function Momentum({ value }: { value?: number | null }) {
+  if (value == null) return <span className="num dim">—</span>;
+  const up = value >= 0;
+  return (
+    <span className={`num move ${up ? "pos" : "neg"}`}>
+      {up ? "+" : "−"}{Math.abs(value * 100).toFixed(1)}%
+    </span>
+  );
 }
 
 /* ── Risk badge with hover popover ──────────────────────────────────────── */
@@ -265,5 +270,85 @@ export function DimPill({ value, title }: { value?: number | null; title?: strin
     >
       {Math.round(value)}
     </span>
+  );
+}
+
+/* ── Score ring — the signature element ──────────────────────────────────
+   One arc per pillar, sized by how many points that pillar contributes under
+   the current weights, in the pillar's colour. The parts add up to the score,
+   so the ring shows both the score and what it's made of. */
+export function ScoreRing({
+  stock, weights, size = 40, stroke, showNumber = true, className = "",
+}: {
+  stock: StockRow;
+  weights: ScanWeights;
+  size?: number;
+  stroke?: number;
+  showNumber?: boolean;
+  className?: string;
+}) {
+  const parts = scoreParts(stock, weights);
+  const w = stroke ?? Math.max(3, Math.round(size / 9));
+  const r = (size - w) / 2;
+  const c = 2 * Math.PI * r;
+  const gap = parts.total > 3 ? Math.min(2, c * 0.006) : 0;
+
+  let offset = 0;
+  const arcs = PILLARS.map((p) => {
+    const pts = parts[p.key];
+    if (pts == null || pts <= 0.05) return null;
+    const len = (pts / 100) * c;
+    const dash = Math.max(0, len - gap);
+    const arc = (
+      <circle
+        key={p.key}
+        cx={size / 2} cy={size / 2} r={r}
+        fill="none" stroke={p.color} strokeWidth={w}
+        strokeDasharray={`${dash} ${c - dash}`}
+        strokeDashoffset={-offset}
+      />
+    );
+    offset += len;
+    return arc;
+  });
+
+  const label = `Score ${Math.round(parts.total)} of 100. ` + PILLARS
+    .map((p) => (parts[p.key] == null ? `${p.label}: no data` : `${p.label} ${Math.round(parts[p.key] as number)}`))
+    .join(", ");
+
+  return (
+    <span className={`score-ring ${className}`} role="img" aria-label={label} title={label} style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ring-track)" strokeWidth={w} />
+        {arcs}
+      </svg>
+      {showNumber ? <span className="score-ring-num num" style={{ fontSize: Math.round(size * 0.34) }}>{Math.round(parts.total)}</span> : null}
+    </span>
+  );
+}
+
+/* ── Ring legend: what each pillar contributed ─────────────────────────── */
+export function RingLegend({ stock, weights }: { stock: StockRow; weights: ScanWeights }) {
+  const parts = scoreParts(stock, weights);
+  return (
+    <ul className="ring-legend">
+      {PILLARS.map((p) => {
+        const v = parts[p.key];
+        return (
+          <li key={p.key} className={v == null ? "none" : ""}>
+            <span className="ring-legend-dot" style={{ background: p.color }} />
+            <span className="ring-legend-name">{p.label}</span>
+            <span className="ring-legend-val num">{v == null ? "no data" : `+${v.toFixed(0)}`}</span>
+          </li>
+        );
+      })}
+      {parts.healthPenalty >= 0.5 ? (
+        <li className="penalty">
+          <span className="ring-legend-dot" />
+          <span className="ring-legend-name">Debt / liquidity penalty</span>
+          <span className="ring-legend-val num">−{parts.healthPenalty.toFixed(0)}</span>
+        </li>
+      ) : null}
+    </ul>
   );
 }

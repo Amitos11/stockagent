@@ -1,5 +1,20 @@
 "use client";
 
+import { PILLARS } from "@/lib/pillars";
+
+/** Brand mark: the score ring in miniature — five pillar arcs. */
+function BrandMark() {
+  const size = 22, w = 4, r = (size - w) / 2, c = 2 * Math.PI * r, seg = c / PILLARS.length;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
+      {PILLARS.map((p, i) => (
+        <circle key={p.key} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={p.color} strokeWidth={w}
+          strokeDasharray={`${seg - 1.6} ${c - seg + 1.6}`} strokeDashoffset={-i * seg} />
+      ))}
+    </svg>
+  );
+}
+
 interface Props {
   market: string;
   setMarket: (v: string) => void;
@@ -22,9 +37,8 @@ export function TopNav({
     <header className="topnav">
       <div className="topnav-inner">
         <div className="brand">
-          <span className="brand-orb" aria-hidden="true" />
+          <BrandMark />
           <span className="brand-name">StockAgent</span>
-          <span className="brand-tag">SCREENER</span>
         </div>
 
         <nav className="nav-controls" aria-label="Scan controls">
@@ -39,7 +53,7 @@ export function TopNav({
               </button>
             ))}
           </div>
-          <div className="seg" role="group" aria-label="Scan size">
+          <div className="seg seg-size" role="group" aria-label="How many stocks to scan">
             {([100, 250, 500, "All"] as const).map((v) => (
               <button
                 key={v}
@@ -50,13 +64,13 @@ export function TopNav({
               </button>
             ))}
           </div>
-          <button className="ghost-btn" disabled={!resultsCount} onClick={onExportCsv}>
+          <button className="ghost-btn export-btn" disabled={!resultsCount} onClick={onExportCsv} title="Download the current list as a CSV file">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Export CSV
+            Download CSV
           </button>
           <button
             className={`run-btn${scanning ? " scanning" : ""}`}
@@ -70,7 +84,7 @@ export function TopNav({
               </>
             ) : (
               <>
-                Run Scan<span className="run-arrow" aria-hidden="true">→</span>
+                Run scan
               </>
             )}
           </button>
