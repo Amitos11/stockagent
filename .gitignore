@@ -27,3 +27,4 @@ Thumbs.db
 tsconfig.tsbuildinfo
 __pycache__/
 *.pyc
+.ai-pick-cache.json

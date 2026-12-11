@@ -17,6 +17,8 @@ import { ResultsTable }    from "@/components/crystal/ResultsTable";
 import { SectorBreakdown } from "@/components/crystal/SectorBreakdown";
 import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
+import { AiPickCard }      from "@/components/crystal/AiPickCard";
+import type { AiPickData } from "@/components/crystal/AiPickCard";
 
 const WATCHLIST_KEY = "stockagent-watchlist-v1";
 
@@ -63,6 +65,7 @@ export default function DashboardPage() {
   const [analyzing, setAnalyzing]         = useState(false);
   const [analyzeError, setAnalyzeError]   = useState("");
   const [earningsMap, setEarningsMap]     = useState<Record<string, EarningsHistory>>({});
+  const [aiPick, setAiPick]               = useState<{ pick: AiPickData; model?: string } | null>(null);
 
   useEffect(() => { setWatchlist(loadWatchlist()); }, []);
 
@@ -252,6 +255,22 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, [visibleSymbols, scanning]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // AI pick of the day: fetched after a scan finishes, per market filter.
+  // The server answers from a daily cache, so this is cheap to repeat.
+  const scanDone = !scanning && liveRows.length > 0;
+  useEffect(() => {
+    if (!scanDone) return;
+    let cancelled = false;
+    fetch(`/api/ai-pick?market=${encodeURIComponent(marketFilter)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { available?: boolean; pick?: AiPickData; model?: string } | null) => {
+        if (cancelled) return;
+        setAiPick(d?.available && d.pick ? { pick: d.pick, model: d.model } : null);
+      })
+      .catch(() => { if (!cancelled) setAiPick(null); });
+    return () => { cancelled = true; };
+  }, [scanDone, marketFilter]);
+
   const emptyHint =
     !liveRows.length && !scanning          ? "Run a scan to see results" :
     activeTab === "watchlist" && !watchlistRows.length ? "Star stocks to build your watchlist" :
@@ -279,6 +298,16 @@ export default function DashboardPage() {
       <main className="main-layout">
         <Hero collapsed={heroCollapsed} quote={dailyQuote} glow={scanning ? 1.4 : 1} />
 
+        {aiPick ? (
+          <AiPickCard
+            pick={aiPick.pick}
+            model={aiPick.model}
+            rows={liveRows}
+            weights={weights}
+            onOpen={setSelectedStock}
+          />
+        ) : null}
+
         <ControlsPanel
           weights={weights}
           setWeights={setWeights}
@@ -305,6 +334,7 @@ export default function DashboardPage() {
             ) : (
               <ResultsTable
                 rows={tableRows}
+                weights={weights}
                 onSelect={setSelectedStock}
                 scanning={scanning}
                 newest={newestSymbol}
