@@ -27,3 +27,4 @@ Thumbs.db
 tsconfig.tsbuildinfo
 __pycache__/
 *.pyc
+.whats-next-cache.json

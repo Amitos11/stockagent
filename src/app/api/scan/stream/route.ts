@@ -89,6 +89,9 @@ export async function GET(req: NextRequest) {
   const key = cacheKey(weights, limit);
   const cached = memCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
+    // Re-seed the shared stock cache so per-stock lookups and the AI pick see
+    // these rows even when the scan itself is served from cache.
+    for (const r of cached.result.allRows) putStock(r);
     const body = sseEvent("complete", cached.result as unknown as Record<string, unknown>);
     return new Response(body, {
       headers: {

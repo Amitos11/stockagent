@@ -305,6 +305,7 @@ export default function DashboardPage() {
             ) : (
               <ResultsTable
                 rows={tableRows}
+                weights={weights}
                 onSelect={setSelectedStock}
                 scanning={scanning}
                 newest={newestSymbol}
