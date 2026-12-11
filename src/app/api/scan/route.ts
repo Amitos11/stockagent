@@ -3,16 +3,13 @@ import { ALL_TICKERS } from "@/lib/tickers";
 import { fetchBatch, fetchFullEnrich } from "@/lib/fetcher";
 import { hasMinData, applyScores, generateInsight, isValuePlay } from "@/lib/scoring";
 import type { ScanWeights, StockRow } from "@/lib/types";
+import { parseWeights } from "@/lib/types";
 
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const weights: ScanWeights = {
-    growth:        body.growth        ?? 33,
-    profitability: body.profitability ?? 33,
-    valuation:     body.valuation     ?? 34,
-  };
+  const weights: ScanWeights = parseWeights((k) => (body[k] != null ? String(body[k]) : null));
 
   // Fetch all tickers in batches of 10 via Python (yfinance handles its own pacing)
   const BATCH_SIZE = 10;

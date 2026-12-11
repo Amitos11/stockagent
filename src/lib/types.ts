@@ -40,6 +40,20 @@ export interface StockRow {
   fiftyTwoWeekHigh?: number;
   fiftyTwoWeekLow?: number;
   nextEarnings?: string;
+  // Market sentiment inputs (fractions, from a year of daily closes)
+  momentum1m?: number;
+  momentum3m?: number;
+  momentum6m?: number;
+  momentum12m?: number;
+  priceVsMa50?: number;
+  priceVsMa200?: number;
+  offHigh?: number;          // price vs 52-week high (≤ 0)
+  // Future outlook inputs (analyst consensus, next fiscal year)
+  fwdRevenueGrowth?: number;
+  fwdEpsGrowth?: number;
+  analystBuy?: number;
+  analystHold?: number;
+  analystSell?: number;
   // Scores — weighted contributions (sum to `score`)
   scoreGrowth?: number;
   scoreProfitability?: number;
@@ -50,6 +64,11 @@ export interface StockRow {
   qualityGrowth?: number;
   qualityProfitability?: number;
   qualityValuation?: number;
+  // null/undefined = no data (pillar is skipped, not scored as 0)
+  qualityOutlook?: number | null;
+  qualitySentiment?: number | null;
+  scoreOutlook?: number;
+  scoreSentiment?: number;
   // Financial-health multiplier (0.70–1.0) applied to the composite score.
   healthFactor?: number;
   insight?: string;
@@ -125,6 +144,25 @@ export interface ScanWeights {
   growth: number;
   profitability: number;
   valuation: number;
+  outlook: number;    // forward analyst estimates + target upside
+  sentiment: number;  // market momentum / trend
+}
+
+export const DEFAULT_WEIGHTS: ScanWeights = {
+  growth: 25, profitability: 25, valuation: 20, outlook: 15, sentiment: 15,
+};
+
+/** Parse weights from URL params; any missing param falls back to the default. */
+export function parseWeights(get: (k: string) => string | null): ScanWeights {
+  const n = (k: keyof ScanWeights) => {
+    const raw = get(k);
+    const v = Number(raw);
+    return raw != null && Number.isFinite(v) && v >= 0 ? v : DEFAULT_WEIGHTS[k];
+  };
+  return {
+    growth: n("growth"), profitability: n("profitability"), valuation: n("valuation"),
+    outlook: n("outlook"), sentiment: n("sentiment"),
+  };
 }
 
 export interface ScanResult {

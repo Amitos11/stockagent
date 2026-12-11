@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { StockRow, EarningsHistory } from "@/lib/types";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { WatchStar, SectorChip, ScorePill, ScoreBar, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo } from "./primitives";
+import { WatchStar, SectorChip, ScorePill, ScoreBar, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill } from "./primitives";
 
 /** Beat / missed last quarter's EPS estimate. undefined = not loaded yet. */
 function EarningsMark({ e }: { e?: EarningsHistory }) {
@@ -33,13 +33,15 @@ function fmtCap(mc?: number | null) {
 
 /* ── Column sorting — purely a display-order concern, local to this table.
    It never touches the scan, the fetched data, or any parent state. ────── */
-type SortKey = "company" | "sector" | "score" | "price" | "day" | "pe" | "revGrowth" | "mktCap";
+type SortKey = "company" | "sector" | "score" | "outlook" | "sentiment" | "price" | "day" | "pe" | "revGrowth" | "mktCap";
 type SortDir = "asc" | "desc";
 
 const SORT_ACCESSORS: Record<SortKey, (r: StockRow) => string | number | null | undefined> = {
   company:   (r) => r.name || r.symbol,
   sector:    (r) => r.sector,
   score:     (r) => r.score,
+  outlook:   (r) => r.qualityOutlook,
+  sentiment: (r) => r.qualitySentiment,
   price:     (r) => r.price,
   day:       (r) => r.dayChange,
   pe:        (r) => (r.peRatio && r.peRatio > 0 ? r.peRatio : null),
@@ -50,7 +52,7 @@ const SORT_ACCESSORS: Record<SortKey, (r: StockRow) => string | number | null | 
 // First click's direction per column — cheapest-first for P/E, biggest-first
 // elsewhere, A-Z for text columns.
 const DEFAULT_DIR: Record<SortKey, SortDir> = {
-  company: "asc", sector: "asc", score: "desc", price: "desc",
+  company: "asc", sector: "asc", score: "desc", outlook: "desc", sentiment: "desc", price: "desc",
   day: "desc", pe: "asc", revGrowth: "desc", mktCap: "desc",
 };
 
@@ -136,6 +138,8 @@ export function ResultsTable({ rows, onSelect, scanning, newest, watchlist, onTo
             <SortTh label="Company" sortKey="company" sort={sort} onSort={handleSort} />
             <SortTh label="Sector" sortKey="sector" sort={sort} onSort={handleSort} />
             <SortTh label="Score" sortKey="score" sort={sort} onSort={handleSort} className="score-col" />
+            <SortTh label="Outlook" sortKey="outlook" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="Sentiment" sortKey="sentiment" sort={sort} onSort={handleSort} className="num-col" />
             <th className="num-col">8w trend</th>
             <th className="num-col">Earnings</th>
             <SortTh label="Price" sortKey="price" sort={sort} onSort={handleSort} className="num-col" />
@@ -176,13 +180,15 @@ export function ResultsTable({ rows, onSelect, scanning, newest, watchlist, onTo
                   <ScoreBar score={r.score ?? 0} />
                 </span>
               </td>
+              <td className="num-col"><DimPill value={r.qualityOutlook} title="Future outlook" /></td>
+              <td className="num-col"><DimPill value={r.qualitySentiment} title="Market sentiment" /></td>
               <td className="num-col"><TrendArrow /></td>
               <td className="num-col"><EarningsMark e={earningsMap?.[r.symbol]} /></td>
               <td className="num-col num">{fmtPrice(r.price, r.symbol, r.currency)}</td>
               <td className="num-col"><DayChange value={r.dayChange} /></td>
               <td className="num-col num dim">{fmtPE(r.peRatio)}</td>
               <td className="num-col num">{fmtPct(r.revenueGrowth)}</td>
-              <td className="num-col num dim">{fmtCap(r.marketCap)}</td>
+              <td className="num-col num dim">{r.marketCapDisplay || fmtCap(r.marketCap)}</td>
               <td className="flag-col">
                 <span className="flag-stack">
                   <RiskBadge stock={r} sectorPEMap={sectorPEMap} compact />
