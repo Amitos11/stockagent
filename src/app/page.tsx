@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
 import { buildSectorPEMap } from "@/lib/signals";
-import { ALL_TICKERS } from "@/lib/tickers";
+import { ALL_TICKERS, BUFFETT_QUOTES } from "@/lib/tickers";
 
 import { Hero }            from "@/components/crystal/Hero";
 import { TopNav }          from "@/components/crystal/TopNav";
 import { ControlsPanel }   from "@/components/crystal/ControlsPanel";
+import { MetricCards }     from "@/components/crystal/MetricCards";
 import { Tabs }            from "@/components/crystal/Tabs";
 import type { TabId }      from "@/components/crystal/Tabs";
 import { ResultsTable }    from "@/components/crystal/ResultsTable";
@@ -56,6 +57,7 @@ export default function DashboardPage() {
   const [scanSize, setScanSize]           = useState<number | string>(500);
   const [buffett, setBuffett]             = useState(false);
   const [search, setSearch]               = useState("");
+  const [heroCollapsed, setHeroCollapsed] = useState(false);
   const [watchlist, setWatchlist]         = useState<Set<string>>(new Set());
   const [weights, setWeights]             = useState<ScanWeights>(DEFAULT_WEIGHTS);
   const [analyzing, setAnalyzing]         = useState(false);
@@ -64,6 +66,11 @@ export default function DashboardPage() {
 
   useEffect(() => { setWatchlist(loadWatchlist()); }, []);
 
+  const dailyQuote = useMemo((): [string, string] | null => {
+    const day = new Date().getDate();
+    const q = BUFFETT_QUOTES[day % BUFFETT_QUOTES.length];
+    return q ? [q.text, q.context] : null;
+  }, []);
 
   const toggleWatch = useCallback((symbol: string) => {
     setWatchlist((prev) => {
@@ -84,6 +91,7 @@ export default function DashboardPage() {
     setScanning(true);
     setPartialRows([]);
     setProgress(0);
+    setHeroCollapsed(true);
 
     const params = new URLSearchParams({
       growth:        String(weights.growth),
@@ -133,15 +141,6 @@ export default function DashboardPage() {
 
     es.onerror = () => { es.close(); setScanning(false); };
   }, [scanning, weights, marketFilter, scanSize, totalTickers]);
-
-  // Start the first scan on load — it was everyone's first click anyway, and
-  // repeat visits are served from the server's 2-hour cache in about a second.
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (autoStarted.current) return;
-    autoStarted.current = true;
-    runScan();
-  }, [runScan]);
 
   // Analyze any ticker on demand — even one the scan never covered.
   const analyzeTicker = useCallback(async (raw: string) => {
@@ -254,9 +253,9 @@ export default function DashboardPage() {
   }, [visibleSymbols, scanning]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const emptyHint =
-    !liveRows.length && !scanning          ? "Press Run scan to rank stocks." :
-    activeTab === "watchlist" && !watchlistRows.length ? "Tap the star on any stock to add it to your watchlist." :
-    activeTab === "value" && !valuePlays.length ? "No stocks pass the value filter with the current market and search." :
+    !liveRows.length && !scanning          ? "Run a scan to see results" :
+    activeTab === "watchlist" && !watchlistRows.length ? "Star stocks to build your watchlist" :
+    activeTab === "value" && !valuePlays.length ? "No value plays with current filters" :
     undefined;
 
   return (
@@ -278,13 +277,7 @@ export default function DashboardPage() {
       />
 
       <main className="main-layout">
-        <Hero
-          top={filteredRows[0] ?? null}
-          weights={weights}
-          scanning={scanning}
-          stockCount={liveRows.length}
-          onOpen={setSelectedStock}
-        />
+        <Hero collapsed={heroCollapsed} quote={dailyQuote} glow={scanning ? 1.4 : 1} />
 
         <ControlsPanel
           weights={weights}
@@ -293,6 +286,7 @@ export default function DashboardPage() {
           setBuffett={setBuffett}
           search={search}
           setSearch={setSearch}
+          tilt
           onAnalyze={analyzeTicker}
           analyzing={analyzing}
           analyzeError={analyzeError}
@@ -301,6 +295,7 @@ export default function DashboardPage() {
 
         {liveRows.length > 0 || scanning ? (
           <>
+            <MetricCards rows={liveRows} scanning={scanning} tilt />
             <Tabs tab={activeTab} setTab={setActiveTab} counts={tabCounts} />
 
             {activeTab === "sectors" ? (
@@ -310,7 +305,6 @@ export default function DashboardPage() {
             ) : (
               <ResultsTable
                 rows={tableRows}
-                weights={weights}
                 onSelect={setSelectedStock}
                 scanning={scanning}
                 newest={newestSymbol}
@@ -324,7 +318,7 @@ export default function DashboardPage() {
           </>
         ) : (
           <div className="empty-state glass depth-1">
-            <p className="empty-hint">Press <strong>Run scan</strong> to rank up to {ALL_TICKERS.length} stocks.</p>
+            <p className="empty-hint">Click <strong>Run Scan</strong> to scan up to {ALL_TICKERS.length} stocks</p>
           </div>
         )}
       </main>

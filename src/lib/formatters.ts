@@ -1,22 +1,7 @@
-/**
- * Price with the right currency symbol. TASE quotes come in agorot (ILA), so
- * they're converted to shekels: 7425 ILA -> "₪74.25".
- */
-export function currencySymbol(currency: string): string {
-  if (currency === "USD") return "$";
-  if (currency === "ILS" || currency === "ILA") return "₪";
-  if (currency === "EUR") return "€";
-  if (currency === "GBP") return "£";
-  return currency ? `${currency} ` : "$";
-}
-
-export function fmtPrice(price?: number | null, symbol = "", currency = ""): string {
-  if (price == null) return "—";
-  let c = currency || (symbol.endsWith(".TA") ? "ILA" : "USD");
-  let p = price;
-  if (c === "ILA") { p = price / 100; c = "ILS"; }
-  const digits = p >= 1000 ? 0 : 2;
-  return `${currencySymbol(c)}${p.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+export function fmtPrice(price?: number, symbol = "", currency = ""): string {
+  if (price == null) return "N/A";
+  const sym = currency || (symbol.includes(".TA") ? "₪" : "$");
+  return `${sym}${price.toFixed(2)}`;
 }
 
 export function fmtPct(val?: number | null): string {

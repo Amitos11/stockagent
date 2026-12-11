@@ -4,8 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
 import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { SectorChip, DayChange, WatchStar, HealthDot, CompanyLogo, ScoreRing } from "./primitives";
-import { PILLARS } from "@/lib/pillars";
+import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo } from "./primitives";
 
 function fmtPE(v?: number | null) { return v && v > 0 ? v.toFixed(1) : "—"; }
 function fmtCap(mc?: number | null) {
@@ -35,7 +34,7 @@ function fmtMoney(v?: number | null, cur = "$") {
 }
 
 /* ── Candlestick canvas ───────────────────────────────────────────────────── */
-function Candles({ symbol, currency, candles }: { symbol: string; currency?: string; candles: CandleData[] }) {
+function Candles({ symbol, candles }: { symbol: string; candles: CandleData[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -59,10 +58,10 @@ function Candles({ symbol, currency, candles }: { symbol: string; currency?: str
     for (let g = 1; g < 4; g++) {
       ctx.beginPath(); ctx.moveTo(0, (h / 4) * g); ctx.lineTo(w, (h / 4) * g); ctx.stroke();
     }
-    ctx.fillStyle = "rgba(138,151,166,0.8)";
-    ctx.font = "11px 'IBM Plex Sans', sans-serif";
-    ctx.fillText(fmtPrice(hi, symbol, currency), 6, 12);
-    ctx.fillText(fmtPrice(lo, symbol, currency), 6, h - 6);
+    ctx.fillStyle = "rgba(139,145,181,0.55)";
+    ctx.font = "10px 'Spline Sans Mono', monospace";
+    ctx.fillText(`$${hi.toFixed(0)}`, 6, 12);
+    ctx.fillText(`$${lo.toFixed(0)}`, 6, h - 6);
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let start: number | null = null;
@@ -75,10 +74,10 @@ function Candles({ symbol, currency, candles }: { symbol: string; currency?: str
       for (let g = 1; g < 4; g++) {
         ctx.beginPath(); ctx.moveTo(0, (h / 4) * g); ctx.lineTo(w, (h / 4) * g); ctx.stroke();
       }
-      ctx.fillStyle = "rgba(138,151,166,0.8)";
-      ctx.font = "11px 'IBM Plex Sans', sans-serif";
-      ctx.fillText(fmtPrice(hi, symbol, currency), 6, 12);
-      ctx.fillText(fmtPrice(lo, symbol, currency), 6, h - 6);
+      ctx.fillStyle = "rgba(139,145,181,0.55)";
+      ctx.font = "10px 'Spline Sans Mono', monospace";
+      ctx.fillText(`$${hi.toFixed(0)}`, 6, 12);
+      ctx.fillText(`$${lo.toFixed(0)}`, 6, h - 6);
 
       const count = Math.ceil(candles.length * progress);
       for (let i = 0; i < count; i++) {
@@ -106,7 +105,7 @@ function Candles({ symbol, currency, candles }: { symbol: string; currency?: str
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [candles, symbol, currency]);
+  }, [candles]);
 
   return (
     <canvas
@@ -198,19 +197,13 @@ function EightWeekTrend({ candles }: { candles: CandleData[] }) {
 
 /* ── Score pillars ────────────────────────────────────────────────────────── */
 function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) {
-  const quality: Record<string, number | null> = {
-    growth: stock.qualityGrowth ?? 0,
-    profitability: stock.qualityProfitability ?? 0,
-    valuation: stock.qualityValuation ?? 0,
-    outlook: stock.qualityOutlook ?? null,
-    sentiment: stock.qualitySentiment ?? null,
-  };
-  const items = PILLARS.map((p) => ({
-    label: p.label,
-    val: quality[p.key] != null ? Math.round(quality[p.key] as number) : null,
-    w: weights[p.key],
-    color: p.color,
-  }));
+  const items = [
+    { label: "Growth",        val: Math.round(stock.qualityGrowth ?? 0),        w: weights.growth,       color: "#22d3ee" },
+    { label: "Profitability", val: Math.round(stock.qualityProfitability ?? 0), w: weights.profitability, color: "#a78bfa" },
+    { label: "Valuation",     val: Math.round(stock.qualityValuation ?? 0),     w: weights.valuation,    color: "#fbbf24" },
+    { label: "Future outlook",   val: stock.qualityOutlook != null ? Math.round(stock.qualityOutlook) : null,     w: weights.outlook,   color: "#f472b6" },
+    { label: "Market sentiment", val: stock.qualitySentiment != null ? Math.round(stock.qualitySentiment) : null, w: weights.sentiment, color: "#60a5fa" },
+  ];
   return (
     <div className="pillars">
       {items.map((p) => (
@@ -218,7 +211,7 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
           <div className="pillar-head">
             <span>{p.label}</span>
             <span className="num" style={{ color: p.val == null ? "var(--faint)" : p.color }}>
-              {p.val ?? "no data"}<span className="pillar-w"> /100, counts {p.w}%</span>
+              {p.val ?? "no data"}<span className="pillar-w"> · w{p.w}%</span>
             </span>
           </div>
           <div className="pillar-track">
@@ -226,7 +219,8 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
               className="pillar-fill"
               style={{
                 width: (p.val ?? 0) + "%",
-                background: p.color,
+                background: `linear-gradient(90deg, ${p.color}55, ${p.color})`,
+                boxShadow: `0 0 10px ${p.color}66`,
               }}
             />
           </div>
@@ -369,7 +363,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
         <div className="drawer-price-row">
           <span className="drawer-price num">{fmtPrice(stock.price, stock.symbol, stock.currency)}</span>
           <DayChange value={stock.dayChange} />
-          <ScoreRing stock={stock} weights={weights} size={54} className="drawer-ring" />
+          <ScorePill score={stock.score ?? 0} />
           <HealthDot stock={detail} showLabel />
           {detail.lastEarnings?.beat !== undefined ? (
             <span
@@ -380,7 +374,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                   : undefined
               }
             >
-              {detail.lastEarnings.beat ? "Beat estimate" : "Missed estimate"}
+              {detail.lastEarnings.beat ? "▲ Beat estimate" : "▼ Missed estimate"}
               {detail.lastEarnings.surprisePct != null
                 ? ` · ${detail.lastEarnings.surprisePct >= 0 ? "+" : ""}${(detail.lastEarnings.surprisePct * 100).toFixed(1)}%`
                 : ""}
@@ -395,7 +389,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
 
         <section className="drawer-sec">
           <h3 className="drawer-sec-title">Last 6 months</h3>
-          <Candles symbol={stock.symbol} currency={stock.currency} candles={candles} />
+          <Candles symbol={stock.symbol} candles={candles} />
         </section>
 
         <section className="drawer-sec">
@@ -404,7 +398,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
         </section>
 
         <section className="drawer-sec">
-          <h3 className="drawer-sec-title">How the score breaks down</h3>
+          <h3 className="drawer-sec-title">Score pillars</h3>
           <Pillars stock={stock} weights={weights} />
         </section>
 

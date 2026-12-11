@@ -119,30 +119,6 @@ export function computeWeightedScore(row: StockRow, weights: ScanWeights): numbe
 }
 
 /**
- * A stock's score split into its five pillar contributions under the given
- * weights, already scaled by the health factor — so the parts add up to the
- * displayed score. Powers the score ring. `null` = pillar has no data.
- */
-export function scoreParts(row: StockRow, weights: ScanWeights) {
-  const qo = row.qualityOutlook ?? null;
-  const qs = row.qualitySentiment ?? null;
-  const p = weightedParts(
-    row.qualityGrowth ?? 0, row.qualityProfitability ?? 0, row.qualityValuation ?? 0,
-    qo, qs, weights,
-  );
-  const hf = row.healthFactor ?? financialHealthFactor(row);
-  return {
-    growth: p.sg * hf,
-    profitability: p.sp * hf,
-    valuation: p.sv * hf,
-    outlook: qo != null ? p.so * hf : null,
-    sentiment: qs != null ? p.ss * hf : null,
-    total: p.base * hf,
-    healthPenalty: p.base * (1 - hf),
-  };
-}
-
-/**
  * Weighted blend of the pillar qualities (each 0–100). The three fundamental
  * pillars always count (missing data = 0, as before). Outlook and sentiment
  * are skipped — removed from the denominator — when a stock has no data for
