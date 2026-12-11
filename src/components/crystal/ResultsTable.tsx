@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { StockRow, EarningsHistory, ScanWeights } from "@/lib/types";
+import type { StockRow, EarningsHistory } from "@/lib/types";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { WatchStar, SectorChip, DayChange, Momentum, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing } from "./primitives";
+import { WatchStar, SectorChip, ScorePill, ScoreBar, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill } from "./primitives";
 
 /** Beat / missed last quarter's EPS estimate. undefined = not loaded yet. */
 function EarningsMark({ e }: { e?: EarningsHistory }) {
@@ -17,7 +17,7 @@ function EarningsMark({ e }: { e?: EarningsHistory }) {
         e.epsActual != null && e.epsEstimate != null ? ` (act ${e.epsActual} vs est ${e.epsEstimate})` : ""
       }`}
     >
-      {beat ? "Beat" : "Missed"}
+      {beat ? "▲ Beat" : "▼ Miss"}
     </span>
   );
 }
@@ -33,7 +33,7 @@ function fmtCap(mc?: number | null) {
 
 /* ── Column sorting — purely a display-order concern, local to this table.
    It never touches the scan, the fetched data, or any parent state. ────── */
-type SortKey = "company" | "sector" | "score" | "outlook" | "sentiment" | "move" | "price" | "day" | "pe" | "revGrowth" | "mktCap";
+type SortKey = "company" | "sector" | "score" | "outlook" | "sentiment" | "price" | "day" | "pe" | "revGrowth" | "mktCap";
 type SortDir = "asc" | "desc";
 
 const SORT_ACCESSORS: Record<SortKey, (r: StockRow) => string | number | null | undefined> = {
@@ -42,7 +42,6 @@ const SORT_ACCESSORS: Record<SortKey, (r: StockRow) => string | number | null | 
   score:     (r) => r.score,
   outlook:   (r) => r.qualityOutlook,
   sentiment: (r) => r.qualitySentiment,
-  move:      (r) => r.momentum3m,
   price:     (r) => r.price,
   day:       (r) => r.dayChange,
   pe:        (r) => (r.peRatio && r.peRatio > 0 ? r.peRatio : null),
@@ -53,7 +52,7 @@ const SORT_ACCESSORS: Record<SortKey, (r: StockRow) => string | number | null | 
 // First click's direction per column — cheapest-first for P/E, biggest-first
 // elsewhere, A-Z for text columns.
 const DEFAULT_DIR: Record<SortKey, SortDir> = {
-  company: "asc", sector: "asc", score: "desc", outlook: "desc", sentiment: "desc", move: "desc", price: "desc",
+  company: "asc", sector: "asc", score: "desc", outlook: "desc", sentiment: "desc", price: "desc",
   day: "desc", pe: "asc", revGrowth: "desc", mktCap: "desc",
 };
 
@@ -105,7 +104,6 @@ function SortTh({
 
 interface Props {
   rows: StockRow[];
-  weights: ScanWeights;
   onSelect: (r: StockRow) => void;
   scanning?: boolean;
   newest?: string;
@@ -116,7 +114,7 @@ interface Props {
   earningsMap?: Record<string, EarningsHistory>;
 }
 
-export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchlist, onToggleWatch, sectorPEMap, emptyHint, earningsMap }: Props) {
+export function ResultsTable({ rows, onSelect, scanning, newest, watchlist, onToggleWatch, sectorPEMap, emptyHint, earningsMap }: Props) {
   const [sort, setSort] = useState<SortState | null>(null);
 
   const handleSort = (key: SortKey) => {
@@ -135,21 +133,21 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
       <table className="results-table">
         <thead>
           <tr>
-            <th className="c-star" aria-label="Watchlist" />
-            <th className="c-rank num-col">#</th>
-            <SortTh label="Company" sortKey="company" sort={sort} onSort={handleSort} className="c-company" />
-            <SortTh label="Sector" sortKey="sector" sort={sort} onSort={handleSort} className="c-sector" />
-            <SortTh label="Score" sortKey="score" sort={sort} onSort={handleSort} className="c-score" />
-            <SortTh label="Outlook" sortKey="outlook" sort={sort} onSort={handleSort} className="c-outlook num-col" />
-            <SortTh label="Sentiment" sortKey="sentiment" sort={sort} onSort={handleSort} className="c-sent num-col" />
-            <SortTh label="3 months" sortKey="move" sort={sort} onSort={handleSort} className="c-move num-col" />
-            <SortTh label="Price" sortKey="price" sort={sort} onSort={handleSort} className="c-price num-col" />
-            <SortTh label="Today" sortKey="day" sort={sort} onSort={handleSort} className="c-day num-col" />
-            <SortTh label="P/E" sortKey="pe" sort={sort} onSort={handleSort} className="c-pe num-col" />
-            <SortTh label="Revenue growth" sortKey="revGrowth" sort={sort} onSort={handleSort} className="c-rev num-col" />
-            <SortTh label="Market cap" sortKey="mktCap" sort={sort} onSort={handleSort} className="c-cap num-col" />
-            <th className="c-earn num-col">Last earnings</th>
-            <th className="c-flags">Flags</th>
+            <th className="star-col" />
+            <th className="num-col">#</th>
+            <SortTh label="Company" sortKey="company" sort={sort} onSort={handleSort} />
+            <SortTh label="Sector" sortKey="sector" sort={sort} onSort={handleSort} />
+            <SortTh label="Score" sortKey="score" sort={sort} onSort={handleSort} className="score-col" />
+            <SortTh label="Outlook" sortKey="outlook" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="Sentiment" sortKey="sentiment" sort={sort} onSort={handleSort} className="num-col" />
+            <th className="num-col">8w trend</th>
+            <th className="num-col">Earnings</th>
+            <SortTh label="Price" sortKey="price" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="Day" sortKey="day" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="P/E" sortKey="pe" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="Rev growth" sortKey="revGrowth" sort={sort} onSort={handleSort} className="num-col" />
+            <SortTh label="Mkt cap" sortKey="mktCap" sort={sort} onSort={handleSort} className="num-col" />
+            <th className="flag-col">Flags</th>
           </tr>
         </thead>
         <tbody>
@@ -161,40 +159,41 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
               tabIndex={0}
               onKeyDown={(e) => { if (e.key === "Enter") onSelect(r); }}
             >
-              <td className="c-star">
+              <td className="star-col">
                 <WatchStar on={watchlist.has(r.symbol)} onToggle={() => onToggleWatch(r.symbol)} />
               </td>
-              <td className="c-rank num-col rank num">{i + 1}</td>
-              <td className="c-company">
+              <td className="num-col rank num">{String(i + 1).padStart(2, "0")}</td>
+              <td>
                 <span className="sym-cell">
                   <CompanyLogo symbol={r.symbol} sector={r.sector} />
                   <span className="sym-cell-text">
-                    <span className="sym">{r.symbol.replace(/\.TA$/, "")}{r.symbol.endsWith(".TA") ? <span className="sym-mkt">TASE</span> : null}</span>
+                    <span className="sym num">{r.symbol}</span>
                     <span className="sym-name">{r.name}</span>
                   </span>
                 </span>
               </td>
-              <td className="c-sector"><SectorChip sector={r.sector} /></td>
-              <td className="c-score">
+              <td><SectorChip sector={r.sector} /></td>
+              <td className="score-col">
                 <span className="score-cell">
-                  <ScoreRing stock={r} weights={weights} size={38} />
+                  <ScorePill score={r.score ?? 0} />
                   <HealthDot stock={r} />
+                  <ScoreBar score={r.score ?? 0} />
                 </span>
               </td>
-              <td className="c-outlook num-col" data-label="Outlook"><DimPill value={r.qualityOutlook} title="Future outlook" /></td>
-              <td className="c-sent num-col" data-label="Sentiment"><DimPill value={r.qualitySentiment} title="Market sentiment" /></td>
-              <td className="c-move num-col" data-label="3 months"><Momentum value={r.momentum3m} /></td>
-              <td className="c-price num-col num">{fmtPrice(r.price, r.symbol, r.currency)}</td>
-              <td className="c-day num-col" data-label="Today"><DayChange value={r.dayChange} /></td>
-              <td className="c-pe num-col num dim">{fmtPE(r.peRatio)}</td>
-              <td className="c-rev num-col num">{fmtPct(r.revenueGrowth)}</td>
-              <td className="c-cap num-col num dim">{r.marketCapDisplay || fmtCap(r.marketCap)}</td>
-              <td className="c-earn num-col"><EarningsMark e={earningsMap?.[r.symbol]} /></td>
-              <td className="c-flags">
+              <td className="num-col"><DimPill value={r.qualityOutlook} title="Future outlook" /></td>
+              <td className="num-col"><DimPill value={r.qualitySentiment} title="Market sentiment" /></td>
+              <td className="num-col"><TrendArrow /></td>
+              <td className="num-col"><EarningsMark e={earningsMap?.[r.symbol]} /></td>
+              <td className="num-col num">{fmtPrice(r.price, r.symbol, r.currency)}</td>
+              <td className="num-col"><DayChange value={r.dayChange} /></td>
+              <td className="num-col num dim">{fmtPE(r.peRatio)}</td>
+              <td className="num-col num">{fmtPct(r.revenueGrowth)}</td>
+              <td className="num-col num dim">{r.marketCapDisplay || fmtCap(r.marketCap)}</td>
+              <td className="flag-col">
                 <span className="flag-stack">
                   <RiskBadge stock={r} sectorPEMap={sectorPEMap} compact />
                   {r.isValuePlay ? (
-                    <span className="value-flag" title="Value play: P/E under 20 and debt/equity under 50%">Value</span>
+                    <span className="value-flag" title="Value play — passes the Buffett filter">VALUE</span>
                   ) : null}
                 </span>
               </td>
@@ -208,7 +207,7 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
       {scanning ? (
         <div className="table-streaming">
           <span className="live-dot" aria-hidden="true" />
-          Scanning — the ranking updates as results arrive
+          Streaming results — ranking updates live
         </div>
       ) : null}
     </div>
