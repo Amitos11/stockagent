@@ -22,15 +22,15 @@ const RECO_LABEL: Record<string, { label: string; tone: string }> = {
 };
 
 // Absolute money — handles negatives (net loss) and small/large magnitudes.
-function fmtMoney(v?: number | null) {
+function fmtMoney(v?: number | null, cur = "$") {
   if (v == null) return "—";
   const sign = v < 0 ? "-" : "";
   const a = Math.abs(v);
-  if (a >= 1e12) return `${sign}$${(a / 1e12).toFixed(2)}T`;
-  if (a >= 1e9)  return `${sign}$${(a / 1e9).toFixed(2)}B`;
-  if (a >= 1e6)  return `${sign}$${(a / 1e6).toFixed(1)}M`;
-  if (a >= 1e3)  return `${sign}$${(a / 1e3).toFixed(1)}K`;
-  return `${sign}$${a.toFixed(0)}`;
+  if (a >= 1e12) return `${sign}${cur}${(a / 1e12).toFixed(2)}T`;
+  if (a >= 1e9)  return `${sign}${cur}${(a / 1e9).toFixed(2)}B`;
+  if (a >= 1e6)  return `${sign}${cur}${(a / 1e6).toFixed(1)}M`;
+  if (a >= 1e3)  return `${sign}${cur}${(a / 1e3).toFixed(1)}K`;
+  return `${sign}${cur}${a.toFixed(0)}`;
 }
 
 /* ── Candlestick canvas ───────────────────────────────────────────────────── */
@@ -302,14 +302,18 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   ];
 
   const pct = (v?: number | null) => (v != null ? `${(v * 100).toFixed(1)}%` : "—");
+  // Reported figures are in the company's reporting currency (TASE firms may
+  // report in USD or ILS), not necessarily the trading currency.
+  const fc = detail.financialCurrency;
+  const cur = fc === "ILS" || fc === "ILA" ? "₪" : !fc || fc === "USD" ? "$" : `${fc} `;
 
   // Reported absolute figures (TTM) — what the user was missing.
   const reported: [string, string][] = [
-    ["Revenue (TTM)",    fmtMoney(detail.totalRevenue)],
-    ["Net income (TTM)", fmtMoney(detail.netIncomeTTM)],
-    ["Gross profit",     fmtMoney(detail.grossProfits)],
-    ["EBITDA",           fmtMoney(detail.ebitda)],
-    ["Op income (TTM)",  fmtMoney(detail.opIncomeTTM)],
+    ["Revenue (TTM)",    fmtMoney(detail.totalRevenue, cur)],
+    ["Net income (TTM)", fmtMoney(detail.netIncomeTTM, cur)],
+    ["Gross profit",     fmtMoney(detail.grossProfits, cur)],
+    ["EBITDA",           fmtMoney(detail.ebitda, cur)],
+    ["Op income (TTM)",  fmtMoney(detail.opIncomeTTM, cur)],
     ["Net margin",       pct(detail.profitMargin)],
   ];
 
@@ -317,9 +321,9 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   const quarterly: [string, string][] | null =
     q && (q.qRevenue != null || q.qNetIncome != null)
       ? [
-          ["Revenue",        fmtMoney(q.qRevenue)],
-          ["Net income",     fmtMoney(q.qNetIncome)],
-          ["Operating inc.", fmtMoney(q.qOperatingIncome)],
+          ["Revenue",        fmtMoney(q.qRevenue, cur)],
+          ["Net income",     fmtMoney(q.qNetIncome, cur)],
+          ["Operating inc.", fmtMoney(q.qOperatingIncome, cur)],
         ]
       : null;
 
@@ -569,19 +573,19 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                   <div className="stat-grid">
                     <div className="stat-cell">
                       <span className="stat-k">Next Q EPS</span>
-                      <span className="stat-v num">{f!.nextQEps != null ? `$${f!.nextQEps.toFixed(2)}` : "—"}{gp(f!.nextQEpsGrowth)}</span>
+                      <span className="stat-v num">{f!.nextQEps != null ? `${cur}${f!.nextQEps.toFixed(2)}` : "—"}{gp(f!.nextQEpsGrowth)}</span>
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Q rev</span>
-                      <span className="stat-v num">{f!.nextQRevenue ? `${fmtMoney(f!.nextQRevenue)}${gp(f!.nextQRevenueGrowth)}` : "—"}</span>
+                      <span className="stat-v num">{f!.nextQRevenue ? `${fmtMoney(f!.nextQRevenue, cur)}${gp(f!.nextQRevenueGrowth)}` : "—"}</span>
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Y EPS</span>
-                      <span className="stat-v num">{f!.nextYEps != null ? `$${f!.nextYEps.toFixed(2)}` : "—"}{gp(f!.nextYEpsGrowth)}</span>
+                      <span className="stat-v num">{f!.nextYEps != null ? `${cur}${f!.nextYEps.toFixed(2)}` : "—"}{gp(f!.nextYEpsGrowth)}</span>
                     </div>
                     <div className="stat-cell">
                       <span className="stat-k">Next Y rev</span>
-                      <span className="stat-v num">{f!.nextYRevenue ? `${fmtMoney(f!.nextYRevenue)}${gp(f!.nextYRevenueGrowth)}` : "—"}</span>
+                      <span className="stat-v num">{f!.nextYRevenue ? `${fmtMoney(f!.nextYRevenue, cur)}${gp(f!.nextYRevenueGrowth)}` : "—"}</span>
                     </div>
                   </div>
                 </>

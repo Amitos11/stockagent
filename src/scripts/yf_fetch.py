@@ -459,6 +459,9 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "annualOrdinarySharesNumber",
             "quarterlyPeRatio",
             "quarterlyPretaxIncome",
+            "trailingNormalizedEBITDA",
+            "trailingEBIT",
+            "trailingReconciledDepreciation",
         ]
         ts = sess.get(
             f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
@@ -538,7 +541,11 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
         # yfinance reports debt/equity as a percentage (e.g. 150 = 150%).
         debt_to_equity = (debt / equity * 100) if (debt is not None and equity and equity > 0) else None
         current_ratio  = (cur_a / cur_l) if (cur_a is not None and cur_l and cur_l > 0) else None
-        ebitda     = _first(values, "trailingEbitda", "quarterlyEbitda", "annualEbitda")
+        ebitda     = _first(values, "trailingEbitda", "quarterlyEbitda", "annualEbitda",
+                            "trailingNormalizedEBITDA")
+        if ebitda is None and values.get("trailingEBIT") is not None \
+                and values.get("trailingReconciledDepreciation") is not None:
+            ebitda = values["trailingEBIT"] + values["trailingReconciledDepreciation"]
         op_income  = values.get("trailingOperatingIncome")
         if op_income is None:
             opq = series.get("quarterlyOperatingIncome") or []
@@ -642,6 +649,7 @@ def _momentum(price, closes: list, high52) -> dict:
 OUTLOOK_CACHE_FILE = os.path.join(_PROJECT_ROOT, ".outlook-cache.json")
 OUTLOOK_TTL_OK     = 24 * 3600
 OUTLOOK_TTL_FAIL   = 6 * 3600
+OUTLOOK_CACHE_VERSION = 2   # bump when _outlook_fetch gains fields
 _outlook_cache: dict = {}
 _outlook_lock = threading.Lock()
 _outlook_loaded = False
@@ -686,7 +694,7 @@ def _outlook_fetch(symbol: str):
             _yfdata = YfData()
         j = _yfdata.get_raw_json(
             f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}",
-            params={"modules": "earningsTrend,financialData,recommendationTrend"},
+            params={"modules": "earningsTrend,financialData,recommendationTrend,defaultKeyStatistics"},
             timeout=8,
         )
     except Exception:
@@ -709,6 +717,20 @@ def _outlook_fetch(symbol: str):
     out["fwdEpsGrowth"] = _qs_raw(nxt, "growth") if _qs_raw(nxt, "growth") is not None \
         else _qs_raw(nxt.get("earningsEstimate"), "growth")
     out["fwdRevenueGrowth"] = _qs_raw(nxt.get("revenueEstimate"), "growth")
+    # Forward EPS for our own forward P/E (Yahoo's forwardPE mixes agorot and
+    # shekels on TASE — e.g. 953 for POLI). Prefer next fiscal year's consensus.
+    for per in ("+1y", "0y"):
+        est = (trends.get(per) or {}).get("earningsEstimate") or {}
+        eps = _qs_raw(est, "avg")
+        if eps is not None:
+            out["fwdEps"] = eps
+            out["fwdEpsCurrency"] = est.get("earningsCurrency") or fd.get("financialCurrency")
+            break
+    if "fwdEps" not in out:
+        eps = _qs_raw(r.get("defaultKeyStatistics") or {}, "forwardEps")
+        if eps is not None:
+            out["fwdEps"] = eps
+            out["fwdEpsCurrency"] = fd.get("financialCurrency")
     rt = (r.get("recommendationTrend") or {}).get("trend") or []
     if rt:
         t0 = rt[0] or {}
@@ -728,13 +750,13 @@ def _outlook_get(symbol: str):
     now = time.time()
     with _outlook_lock:
         hit = _outlook_cache.get(symbol)
-    if hit:
+    if hit and hit.get("v") == OUTLOOK_CACHE_VERSION:
         ttl = OUTLOOK_TTL_OK if hit.get("ok") else OUTLOOK_TTL_FAIL
         if now - hit.get("ts", 0) < ttl:
             return hit.get("data")
     data = _outlook_fetch(symbol)
     with _outlook_lock:
-        _outlook_cache[symbol] = {"ts": now, "ok": data is not None, "data": data}
+        _outlook_cache[symbol] = {"ts": now, "ok": data is not None, "data": data, "v": OUTLOOK_CACHE_VERSION}
     return data
 
 
@@ -746,8 +768,18 @@ def _merge_outlook(row: dict) -> dict:
         hit = _outlook_cache.get(sym)
     data = (hit or {}).get("data") or {}
     for k, v in data.items():
-        if v is not None:
+        if v is not None and k not in ("fwdEps", "fwdEpsCurrency"):
             row[k] = v
+    eps = data.get("fwdEps")
+    if row.get("forwardPE") is None and eps and eps > 0 and row.get("price"):
+        try:
+            px = _convert(row["price"], row.get("currency") or "USD",
+                          data.get("fwdEpsCurrency") or row.get("financialCurrency") or "USD")
+            fpe = px / eps if px else None
+            if fpe and 0 < fpe < 2000:
+                row["forwardPE"] = fpe
+        except Exception:
+            pass
     return row
 
 
