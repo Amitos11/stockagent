@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { StockRow, EarningsHistory } from "@/lib/types";
+import type { StockRow, EarningsHistory, ScanWeights } from "@/lib/types";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { WatchStar, SectorChip, ScorePill, ScoreBar, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill } from "./primitives";
+import { WatchStar, SectorChip, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing } from "./primitives";
 
 /** Beat / missed last quarter's EPS estimate. undefined = not loaded yet. */
 function EarningsMark({ e }: { e?: EarningsHistory }) {
@@ -104,6 +104,7 @@ function SortTh({
 
 interface Props {
   rows: StockRow[];
+  weights: ScanWeights;
   onSelect: (r: StockRow) => void;
   scanning?: boolean;
   newest?: string;
@@ -114,7 +115,7 @@ interface Props {
   earningsMap?: Record<string, EarningsHistory>;
 }
 
-export function ResultsTable({ rows, onSelect, scanning, newest, watchlist, onToggleWatch, sectorPEMap, emptyHint, earningsMap }: Props) {
+export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchlist, onToggleWatch, sectorPEMap, emptyHint, earningsMap }: Props) {
   const [sort, setSort] = useState<SortState | null>(null);
 
   const handleSort = (key: SortKey) => {
@@ -175,9 +176,8 @@ export function ResultsTable({ rows, onSelect, scanning, newest, watchlist, onTo
               <td><SectorChip sector={r.sector} /></td>
               <td className="score-col">
                 <span className="score-cell">
-                  <ScorePill score={r.score ?? 0} />
+                  <ScoreRing stock={r} weights={weights} size={40} />
                   <HealthDot stock={r} />
-                  <ScoreBar score={r.score ?? 0} />
                 </span>
               </td>
               <td className="num-col"><DimPill value={r.qualityOutlook} title="Future outlook" /></td>

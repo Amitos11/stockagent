@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useEffect, useState } from "react";
-import type { StockRow } from "@/lib/types";
+import type { StockRow, ScanWeights } from "@/lib/types";
+import { scoreParts } from "@/lib/scoring";
 import { riskFlags, healthTier, dimTier } from "@/lib/signals";
 import type { RiskFlag, HealthTier } from "@/lib/signals";
 import { SECTOR_COLORS } from "@/lib/signals";
@@ -265,5 +266,84 @@ export function DimPill({ value, title }: { value?: number | null; title?: strin
     >
       {Math.round(value)}
     </span>
+  );
+}
+
+/* ── Score ring ────────────────────────────────────────────────────────────
+   One glowing arc per pillar — same colours as the weight sliders — sized by
+   how many points that pillar contributes under the current weights. The arcs
+   add up to the score, so the ring shows the score and what it's made of. */
+export const RING_PILLARS = [
+  { key: "growth",        label: "Growth",           color: "#22d3ee" },
+  { key: "profitability", label: "Profitability",    color: "#a78bfa" },
+  { key: "valuation",     label: "Valuation",        color: "#fbbf24" },
+  { key: "outlook",       label: "Future outlook",   color: "#f472b6" },
+  { key: "sentiment",     label: "Market sentiment", color: "#60a5fa" },
+] as const;
+
+export function ScoreRing({
+  stock, weights, size = 40, stroke, showNumber = true,
+}: {
+  stock: StockRow;
+  weights: ScanWeights;
+  size?: number;
+  stroke?: number;
+  showNumber?: boolean;
+}) {
+  const parts = scoreParts(stock, weights);
+  const w = stroke ?? Math.max(3, Math.round(size / 10));
+  const r = (size - w) / 2 - 1;
+  const c = 2 * Math.PI * r;
+  const gap = parts.total > 3 ? Math.min(2.2, c * 0.008) : 0;
+  let offset = 0;
+  const arcs = RING_PILLARS.map((p) => {
+    const pts = parts[p.key];
+    if (pts == null || pts <= 0.05) return null;
+    const len = (pts / 100) * c;
+    const dash = Math.max(0, len - gap);
+    const el = (
+      <circle
+        key={p.key}
+        cx={size / 2} cy={size / 2} r={r}
+        fill="none" stroke={p.color} strokeWidth={w} strokeLinecap="butt"
+        strokeDasharray={`${dash} ${c - dash}`} strokeDashoffset={-offset}
+        style={{ filter: `drop-shadow(0 0 ${Math.max(2, w * 0.6)}px ${p.color}aa)` }}
+      />
+    );
+    offset += len;
+    return el;
+  });
+  const label = `Score ${Math.round(parts.total)} of 100. ` + RING_PILLARS
+    .map((p) => (parts[p.key] == null ? `${p.label}: no data` : `${p.label} +${Math.round(parts[p.key] as number)}`))
+    .join(", ");
+  return (
+    <span className="score-ring" role="img" aria-label={label} title={label} style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)", overflow: "visible" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.07)" strokeWidth={w} />
+        {arcs}
+      </svg>
+      {showNumber ? (
+        <span className="score-ring-num num" style={{ fontSize: Math.round(size * 0.32) }}>{Math.round(parts.total)}</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** What each pillar contributed to the ring above it. */
+export function RingLegend({ stock, weights }: { stock: StockRow; weights: ScanWeights }) {
+  const parts = scoreParts(stock, weights);
+  return (
+    <ul className="ring-legend">
+      {RING_PILLARS.map((p) => {
+        const v = parts[p.key];
+        return (
+          <li key={p.key} className={v == null ? "none" : ""}>
+            <span className="ring-legend-dot" style={{ background: p.color, boxShadow: `0 0 8px ${p.color}` }} />
+            <span>{p.label}</span>
+            <span className="num ring-legend-val">{v == null ? "no data" : `+${v.toFixed(0)}`}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

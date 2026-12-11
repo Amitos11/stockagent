@@ -5,6 +5,7 @@ import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
 import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo } from "./primitives";
+import { WhatsNext } from "./WhatsNext";
 
 function fmtPE(v?: number | null) { return v && v > 0 ? v.toFixed(1) : "—"; }
 function fmtCap(mc?: number | null) {
@@ -386,6 +387,8 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
           <span className="read-head">{read.head}</span>
           <p className="read-body">{read.body}</p>
         </div>
+
+        <WhatsNext symbol={stock.symbol} />
 
         <section className="drawer-sec">
           <h3 className="drawer-sec-title">Last 6 months</h3>
