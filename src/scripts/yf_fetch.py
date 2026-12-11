@@ -458,6 +458,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "quarterlyOrdinarySharesNumber",
             "annualOrdinarySharesNumber",
             "quarterlyPeRatio",
+            "quarterlyPretaxIncome",
         ]
         ts = sess.get(
             f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
@@ -475,6 +476,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
         series = {}
         fin_ccy = None
         SERIES_KEYS = {"quarterlyNetIncome", "quarterlyDilutedEPS", "quarterlyOperatingIncome"}
+        q_date = None
         if ts.ok:
             for item in (((ts.json() or {}).get("timeseries") or {}).get("result") or []):
                 for key in types:
@@ -484,6 +486,10 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
                             series[key] = _series_reported(item, key)
                         if fin_ccy is None and key in ("trailingNetIncome", "trailingOperatingRevenue"):
                             fin_ccy = _currency_reported(item, key)
+                        if key in ("quarterlyOperatingRevenue", "quarterlyTotalRevenue"):
+                            dates = [v.get("asOfDate") for v in (item.get(key) or []) if v]
+                            if dates and (q_date is None or dates[-1] > q_date):
+                                q_date = dates[-1]
 
         price_ccy = (meta or {}).get("currency", "USD")
         fin_ccy = fin_ccy or ("ILS" if price_ccy == "ILA" else price_ccy)
@@ -492,6 +498,14 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
         q_op_income = values.get("quarterlyOperatingIncome")
         q_revenue = _first(values, "quarterlyTotalRevenue", "quarterlyOperatingRevenue")
         shares = _first(values, "quarterlyOrdinarySharesNumber", "annualOrdinarySharesNumber")
+
+        q_pretax = values.get("quarterlyPretaxIncome")
+        if q_op_income is not None and q_revenue:
+            op_margin = q_op_income / q_revenue
+        elif q_pretax is not None and q_revenue:
+            op_margin = q_pretax / q_revenue   # banks / insurers: no "operating income" line
+        else:
+            op_margin = None
 
         # Market cap: prefer Yahoo's, else live price × shares (in the display
         # currency — ILS for TASE, since prices there are quoted in agorot).
@@ -530,8 +544,13 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             opq = series.get("quarterlyOperatingIncome") or []
             op_income = sum(opq[-4:]) if len(opq) >= 4 else None
         # EPS growth YoY — prefer diluted EPS series, fall back to net income.
-        earnings_growth = _yoy_growth(series.get("quarterlyDilutedEPS")) \
-                          or _yoy_growth(series.get("quarterlyNetIncome"))
+        # (A year-ago loss makes net-income growth undefined — e.g. a turnaround —
+        # so fall back to operating-income growth before giving up.)
+        earnings_growth = _yoy_growth(series.get("quarterlyDilutedEPS"))
+        if earnings_growth is None:
+            earnings_growth = _yoy_growth(series.get("quarterlyNetIncome"))
+        if earnings_growth is None:
+            earnings_growth = _yoy_growth(series.get("quarterlyOperatingIncome"))
 
         row.update({
             "name":     (meta or {}).get("longName") or (meta or {}).get("shortName") or symbol,
@@ -546,7 +565,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "pegRatio":         values.get("trailingPegRatio"),
             "earningsGrowth":   earnings_growth,
             "revenueGrowth":    values.get("quarterlyRevenueGrowth"),
-            "operatingMargin":  (q_op_income / q_revenue) if (q_op_income is not None and q_revenue) else None,
+            "operatingMargin":  op_margin,
             "profitMargin":     (net_income / total_revenue) if (net_income is not None and total_revenue) else None,
             "roe":              roe,
             "debtToEquity":     debt_to_equity,
@@ -569,6 +588,13 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "nextEarnings":     "",
             **momentum,
         })
+        if q_revenue is not None or values.get("quarterlyNetIncome") is not None:
+            row["quarterly"] = {
+                "qDate":            q_date,
+                "qRevenue":         q_revenue,
+                "qOperatingIncome": q_op_income,
+                "qNetIncome":       values.get("quarterlyNetIncome"),
+            }
         return row
     except Exception as e:
         row["error"] = f"timeseries failed: {str(e)[:80]}"
@@ -1274,7 +1300,7 @@ def fetch_enrich(symbol: str) -> dict:
                     return None
                 out["quarterly"] = {
                     "qDate":            col.strftime("%Y-%m-%d") if hasattr(col,"strftime") else str(col)[:10],
-                    "qRevenue":         _g(["Total Revenue","TotalRevenue","Revenue"]),
+                    "qRevenue":         _g(["Total Revenue","TotalRevenue","Operating Revenue","Revenue"]),
                     "qOperatingIncome": _g(["Operating Income","OperatingIncome"]),
                     "qNetIncome":       _g(["Net Income","Net Income Common Stockholders","NetIncome"]),
                 }

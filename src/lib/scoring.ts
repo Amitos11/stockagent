@@ -2,20 +2,27 @@ import type { StockRow, ScanWeights } from "./types";
 
 // ── Raw pillar quality (0–1), independent of weight ─────────────────────────────
 
+/**
+ * Average a pillar's two metrics. If one is missing, it counts as NEUTRAL
+ * (0.5) instead of being dropped — otherwise a single strong number would
+ * decide the whole pillar, and stocks with gaps in their data would jump up
+ * the rankings. Both missing → 0 (no evidence at all), as before.
+ */
+function pairWithNeutral(a: number | null, b: number | null): number {
+  if (a == null && b == null) return 0;
+  return ((a ?? 0.5) + (b ?? 0.5)) / 2;
+}
+
 function normGrowth(row: StockRow): number {
   const epsNorm = row.earningsGrowth != null ? Math.max(0, Math.min(1, row.earningsGrowth / 0.5)) : null;
   const revNorm = row.revenueGrowth != null ? Math.max(0, Math.min(1, row.revenueGrowth / 0.3)) : null;
-  const available = [epsNorm, revNorm].filter((x): x is number => x != null);
-  if (!available.length) return 0;
-  return available.reduce((a, b) => a + b, 0) / available.length;
+  return pairWithNeutral(epsNorm, revNorm);
 }
 
 function normProfitability(row: StockRow): number {
   const omNorm = row.operatingMargin != null ? Math.max(0, Math.min(1, row.operatingMargin / 0.25)) : null;
   const roeNorm = row.roe != null ? Math.max(0, Math.min(1, row.roe / 0.25)) : null;
-  const available = [omNorm, roeNorm].filter((x): x is number => x != null);
-  if (!available.length) return 0;
-  return available.reduce((a, b) => a + b, 0) / available.length;
+  return pairWithNeutral(omNorm, roeNorm);
 }
 
 function normValuation(row: StockRow): number {

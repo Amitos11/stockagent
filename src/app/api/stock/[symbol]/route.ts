@@ -14,9 +14,23 @@ function isEnriched(r: StockRow): boolean {
   return (
     r.lastEarnings?.beat !== undefined ||
     !!r.analyst?.recommendationKey ||
-    r.quarterly?.qRevenue != null ||
-    r.forecasts?.nextQEps != null
+    r.forecasts?.nextQEps != null ||
+    (r.news?.length ?? 0) > 0
   );
+  // (Not quarterly: scan rows now carry latest-quarter figures themselves,
+  // so their presence no longer means the per-stock detail was fetched.)
+}
+
+/**
+ * Latest-quarter figures: use the income-statement quarter only if it has
+ * revenue; otherwise the scan's quarter (same Yahoo timeseries that feeds the
+ * scores, so its fields are internally consistent). Never mix the two — they
+ * can describe different quarters.
+ */
+function pickQuarterly(enrich?: StockRow["quarterly"], fallback?: StockRow["quarterly"]) {
+  if (enrich?.qRevenue != null) return enrich;
+  if (fallback && (fallback.qRevenue != null || fallback.qNetIncome != null)) return fallback;
+  return enrich;
 }
 
 export async function GET(
@@ -41,7 +55,7 @@ export async function GET(
       ...cached,
       news:         enrich.news,
       management:   enrich.management,
-      quarterly:    enrich.quarterly,
+      quarterly:    pickQuarterly(enrich.quarterly, cached.quarterly),
       forecasts:    enrich.forecasts,
       lastEarnings: enrich.lastEarnings,
       // Real analyst targets/recommendation override the scan's 52w fallback.
@@ -80,7 +94,7 @@ export async function GET(
   scored.isValuePlay  = isValuePlay(scored);
   scored.news         = enrich.news;
   scored.management   = enrich.management;
-  scored.quarterly    = enrich.quarterly;
+  scored.quarterly    = pickQuarterly(enrich.quarterly, row.quarterly);
   scored.forecasts    = enrich.forecasts;
   scored.lastEarnings = enrich.lastEarnings;
   scored.analyst      = enrich.analyst;
