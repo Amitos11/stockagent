@@ -328,6 +328,57 @@ def _first(values: dict, *keys):
     return None
 
 
+def _currency_reported(item: dict, key: str):
+    """Currency the latest value of a timeseries key is reported in (e.g. 'USD', 'ILS')."""
+    vals = [v for v in (item.get(key) or []) if v]
+    return vals[-1].get("currencyCode") if vals else None
+
+
+# FX rates (units of quote currency per 1 USD), cached per process.
+import threading
+_fx_cache: dict = {}
+_fx_lock = threading.Lock()
+
+def _usd_rate(ccy: str):
+    """How many `ccy` per 1 USD (e.g. ILS → ~3.2). None if unavailable."""
+    if not ccy or ccy == "USD":
+        return 1.0
+    with _fx_lock:
+        if ccy in _fx_cache:
+            return _fx_cache[ccy]
+        rate = None
+        try:
+            sess = _cffi_session or _session
+            r = sess.get(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/USD{ccy}=X",
+                params={"range": "1d", "interval": "1d"}, timeout=10,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            )
+            if r.ok:
+                res = ((r.json() or {}).get("chart") or {}).get("result") or []
+                rate = sf(((res[0] or {}).get("meta") or {}).get("regularMarketPrice")) if res else None
+        except Exception:
+            rate = None
+        _fx_cache[ccy] = rate
+        return rate
+
+
+def _convert(amount, from_ccy: str, to_ccy: str):
+    """Convert between currencies via USD. Handles ILA (agorot = ILS/100)."""
+    if amount is None:
+        return None
+    if from_ccy == "ILA":
+        amount, from_ccy = amount / 100.0, "ILS"
+    if to_ccy == "ILA":
+        to_ccy = "ILS"
+    if not from_ccy or not to_ccy or from_ccy == to_ccy:
+        return amount
+    r_from, r_to = _usd_rate(from_ccy), _usd_rate(to_ccy)
+    if not r_from or not r_to:
+        return None
+    return amount / r_from * r_to
+
+
 def _yoy_growth(seq):
     """Year-over-year growth from a quarterly series (latest vs 4 quarters back)."""
     if seq and len(seq) >= 5:
@@ -392,6 +443,14 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "quarterlyCurrentLiabilities",
             "quarterlyNetIncome",
             "quarterlyDilutedEPS",
+            # Late-2026 Yahoo change: trailingPeRatio / trailingMarketCap /
+            # TotalRevenue / EBITDA stopped being returned on this endpoint.
+            # These still are, and let us compute live P/E + market cap ourselves.
+            "trailingOperatingRevenue",
+            "quarterlyOperatingRevenue",
+            "quarterlyOrdinarySharesNumber",
+            "annualOrdinarySharesNumber",
+            "quarterlyPeRatio",
         ]
         ts = sess.get(
             f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
@@ -407,6 +466,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
 
         values = {}
         series = {}
+        fin_ccy = None
         SERIES_KEYS = {"quarterlyNetIncome", "quarterlyDilutedEPS", "quarterlyOperatingIncome"}
         if ts.ok:
             for item in (((ts.json() or {}).get("timeseries") or {}).get("result") or []):
@@ -415,12 +475,34 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
                         values[key] = _raw_reported(item, key)
                         if key in SERIES_KEYS:
                             series[key] = _series_reported(item, key)
+                        if fin_ccy is None and key in ("trailingNetIncome", "trailingOperatingRevenue"):
+                            fin_ccy = _currency_reported(item, key)
 
-        mc = values.get("trailingMarketCap")
-        total_revenue = values.get("trailingTotalRevenue")
+        price_ccy = (meta or {}).get("currency", "USD")
+        fin_ccy = fin_ccy or ("ILS" if price_ccy == "ILA" else price_ccy)
+        total_revenue = _first(values, "trailingTotalRevenue", "trailingOperatingRevenue")
         net_income = values.get("trailingNetIncome")
         q_op_income = values.get("quarterlyOperatingIncome")
-        q_revenue = values.get("quarterlyTotalRevenue")
+        q_revenue = _first(values, "quarterlyTotalRevenue", "quarterlyOperatingRevenue")
+        shares = _first(values, "quarterlyOrdinarySharesNumber", "annualOrdinarySharesNumber")
+
+        # Market cap: prefer Yahoo's, else live price × shares (in the display
+        # currency — ILS for TASE, since prices there are quoted in agorot).
+        mc = values.get("trailingMarketCap")
+        if mc is None and shares:
+            disp_ccy = "ILS" if price_ccy == "ILA" else price_ccy
+            mc = _convert(price, price_ccy, disp_ccy) * shares if price else None
+
+        # Live trailing P/E = (price in reporting currency × shares) / TTM net income.
+        pe = values.get("trailingPeRatio")
+        if pe is None and shares and net_income and net_income > 0:
+            px_fin = _convert(price, price_ccy, fin_ccy)
+            if px_fin:
+                pe = px_fin * shares / net_income
+        if pe is None and net_income and net_income > 0:
+            pe = values.get("quarterlyPeRatio")  # stale (quarter-end) but better than nothing
+        if pe is not None and (pe <= 0 or pe > 2000):
+            pe = None
         prev = sf((meta or {}).get("chartPreviousClose")) or sf((meta or {}).get("previousClose"))
 
         # ── Derived high-quality fundamentals ───────────────────────────────────
@@ -450,7 +532,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "industry": "",
             "marketCap":        mc,
             "marketCapDisplay": fmt_mc(mc, symbol),
-            "peRatio":          values.get("trailingPeRatio"),
+            "peRatio":          pe,
             "forwardPE":        values.get("trailingForwardPeRatio"),
             "pegRatio":         values.get("trailingPegRatio"),
             "earningsGrowth":   earnings_growth,
@@ -460,7 +542,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "roe":              roe,
             "debtToEquity":     debt_to_equity,
             "currentRatio":     current_ratio,
-            "financialCurrency": (meta or {}).get("currency", "USD"),
+            "financialCurrency": fin_ccy,
             "totalRevenue":     total_revenue,
             "grossProfits":     values.get("trailingGrossProfit"),
             "ebitda":           ebitda,
