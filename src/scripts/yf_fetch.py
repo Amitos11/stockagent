@@ -486,7 +486,7 @@ def _momentum(price, closes: list, high52) -> dict:
 # flaky from datacenter IPs, so results are cached and failures retried later.
 # Missing outlook never penalises a stock — the scorer just skips the pillar.
 
-OUTLOOK_CACHE_FILE = os.path.join(_PROJECT_ROOT, ".outlook-cache.json")
+OUTLOOK_CACHE_FILE = os.path.join(os.environ.get("DATA_DIR") or _PROJECT_ROOT, ".outlook-cache.json")
 OUTLOOK_TTL_OK     = 24 * 3600
 OUTLOOK_TTL_FAIL   = 6 * 3600
 OUTLOOK_CACHE_VERSION = 2   # bump when _outlook_fetch gains fields

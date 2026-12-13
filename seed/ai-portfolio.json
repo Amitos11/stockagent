@@ -1,0 +1,81 @@
+{
+ "month": "2026-12",
+ "builtOn": "2026-12-13",
+ "createdAt": 1797170334942,
+ "model": "gpt-6.1-terra",
+ "strategy": "התיק מפזר את ההשקעה בין אנרגיה, פיננסים, טכנולוגיה, שבבים, תוכנה, בריאות וצריכה, תוך העדפת מאזן בריא ושילוב בין צמיחה לתמחור. ארבע מניות ישראליות נכללו בזכות חוזקה בנתונים, אך בחלקן לא נמסרו תחזיות אנליסטים והענפים שלהן לא פורטו ברשימה.",
+ "picks": [
+  {
+   "symbol": "RATI.TA",
+   "name": "Ratio Energies - Limited Partnership",
+   "sector": "TASE",
+   "weight": 15,
+   "reason": "ציון 93, צמיחת הכנסות של 53%, שולי רווח של 59% ומכפיל רווח 14.3 מצביעים על שילוב חזק של צמיחה ורווחיות.",
+   "entryPrice": 539.9,
+   "currency": "ILA"
+  },
+  {
+   "symbol": "FORTY.TA",
+   "name": "Formula Systems (1985) Ltd.",
+   "sector": "TASE",
+   "weight": 13.8,
+   "reason": "ציון 87, צמיחת הכנסות של 30%, צמיחת רווח למניה של 55% ומכפיל רווח 3.2 תומכים בבחירה.",
+   "entryPrice": 43170,
+   "currency": "ILA"
+  },
+  {
+   "symbol": "META",
+   "name": "Meta Platforms, Inc.",
+   "sector": "Tech",
+   "weight": 12.5,
+   "reason": "צמיחת הכנסות של 26%, תחזית צמיחה של 22% לשנה הבאה ומכפיל עתידי 20.4 תומכים בחשיפה לחברה.",
+   "entryPrice": 687.34,
+   "currency": "USD"
+  },
+  {
+   "symbol": "AVGO",
+   "name": "Broadcom Inc.",
+   "sector": "Semis",
+   "weight": 12.5,
+   "reason": "צמיחת הכנסות של 86%, תחזית צמיחה של 56% ומכפיל עתידי 11.4 בולטים לחיוב, לצד מכפיל רווח נוכחי של 43.8.",
+   "entryPrice": 350.8,
+   "currency": "USD"
+  },
+  {
+   "symbol": "HALO",
+   "name": "Halozyme Therapeutics, Inc.",
+   "sector": "Healthcare",
+   "weight": 12.5,
+   "reason": "צמיחת הכנסות של 39%, שולי רווח של 60%, מכפיל עתידי 9.5 ואפסייד חזוי של 20% תומכים בבחירה.",
+   "entryPrice": 100.24,
+   "currency": "USD"
+  },
+  {
+   "symbol": "MET",
+   "name": "MetLife, Inc.",
+   "sector": "Finance",
+   "weight": 11.3,
+   "reason": "מכפיל רווח של 10.9, מכפיל עתידי של 7.9 ואפסייד חזוי של 26% משלימים מצב פיננסי בריא.",
+   "entryPrice": 88.72,
+   "currency": "USD"
+  },
+  {
+   "symbol": "APP",
+   "name": "AppLovin Corporation",
+   "sector": "Software",
+   "weight": 11.3,
+   "reason": "צמיחת הכנסות של 55%, שולי רווח של 78% ותחזית צמיחה של 26% תומכים בבחירה, אף שהאפסייד החזוי הוא 5% בלבד.",
+   "entryPrice": 448.53,
+   "currency": "USD"
+  },
+  {
+   "symbol": "ETSY",
+   "name": "Etsy, Inc.",
+   "sector": "Consumer",
+   "weight": 11.3,
+   "reason": "צמיחת הכנסות של 11%, מכפיל רווח של 6.8, מכפיל עתידי של 15.7 ואפסייד חזוי של 30% תומכים בחשיפה לצריכה.",
+   "entryPrice": 76.02,
+   "currency": "USD"
+  }
+ ]
+}

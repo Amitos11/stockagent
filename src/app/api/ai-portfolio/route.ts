@@ -18,6 +18,7 @@
  * candidate list, at most 2 per sector, weights normalised to 100%.
  */
 
+import { dataPath } from "@/lib/dataDir";
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -36,7 +37,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const MODEL = process.env.OPENAI_MODEL || "gpt-6.1-terra";
-const CACHE_FILE = join(process.cwd(), ".ai-portfolio.json");
+const CACHE_FILE = dataPath(".ai-portfolio.json");
 const MAX_PER_SECTOR = 2;
 
 const Schema = z.object({
@@ -56,11 +57,23 @@ export interface Portfolio {
 
 // ── persistence ───────────────────────────────────────────────────────────────
 const g = globalThis as unknown as { __aiPortfolio?: Portfolio | null };
+// The month's portfolio as committed to the repo (seed/ai-portfolio.json).
+// Render wipes runtime files on every deploy; without a Disk, this keeps a
+// redeploy from silently building a second, different portfolio mid-month.
+const SEED_FILE = join(process.cwd(), "seed", "ai-portfolio.json");
+
 function load(): Portfolio | null {
   if (g.__aiPortfolio !== undefined) return g.__aiPortfolio;
-  try { g.__aiPortfolio = existsSync(CACHE_FILE) ? (JSON.parse(readFileSync(CACHE_FILE, "utf-8")) as Portfolio) : null; }
-  catch { g.__aiPortfolio = null; }
-  return g.__aiPortfolio;
+  let p: Portfolio | null = null;
+  try { if (existsSync(CACHE_FILE)) p = JSON.parse(readFileSync(CACHE_FILE, "utf-8")) as Portfolio; } catch { /* ignore */ }
+  if (!p) {
+    try {
+      const seed = existsSync(SEED_FILE) ? (JSON.parse(readFileSync(SEED_FILE, "utf-8")) as Portfolio) : null;
+      if (seed && seed.month === thisMonth()) p = seed;
+    } catch { /* ignore */ }
+  }
+  g.__aiPortfolio = p;
+  return p;
 }
 function persist(p: Portfolio) {
   g.__aiPortfolio = p;

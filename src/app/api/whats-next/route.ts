@@ -17,6 +17,7 @@
  * Needs OPENAI_API_KEY. Model can be overridden with OPENAI_MODEL.
  */
 
+import { dataPath } from "@/lib/dataDir";
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { readFileSync, writeFileSync, existsSync } from "fs";
@@ -31,7 +32,7 @@ const MODEL = process.env.OPENAI_MODEL || "gpt-6.1-terra";
 const DAILY_LIMIT = 5;
 const MAX_SEARCHES = 4;
 const TTL_MS = 7 * 24 * 3600 * 1000;
-const CACHE_FILE = join(process.cwd(), ".whats-next-cache.json");
+const CACHE_FILE = dataPath(".whats-next-cache.json");
 
 interface Item { text: string; url?: string; title?: string; when?: string }
 interface Analysis {

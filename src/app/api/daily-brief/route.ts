@@ -7,6 +7,10 @@
  *         morning by a GitHub Actions schedule (.github/workflows/daily-brief.yml).
  *         ?test=1 sends a test brief right away (max 2 a day).
  *
+ * No repeats: a stock sent in the last REPEAT_DAYS days isn't written up
+ * again unless it gained a new signal. If nothing is new, a short free
+ * message (no AI call) lists what's still on the radar.
+ *
  * Safety: at most ONE real brief per day (Israel date) and only from 09:00
  * Israel time, so even if someone else calls this endpoint, the worst case is
  * the same single ~3¢ message to the owner's Telegram. No web search.
@@ -15,6 +19,7 @@
  * OPENAI_MODEL, APP_URL for the link in the message).
  */
 
+import { dataPath } from "@/lib/dataDir";
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -23,7 +28,7 @@ import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 import { getAllStocks } from "@/lib/stockCache";
 import { findEarlySignals, SIGNAL_LABELS } from "@/lib/earlySignals";
-import type { EarlySignal } from "@/lib/earlySignals";
+import type { EarlySignal, SignalId } from "@/lib/earlySignals";
 import { sendTelegram, escapeHtml as esc } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
@@ -31,11 +36,14 @@ export const maxDuration = 120;
 
 const MODEL = process.env.OPENAI_MODEL || "gpt-6.1-terra";
 const APP_URL = process.env.APP_URL || "https://stockagent-zudp.onrender.com";
-const STATE_FILE = join(process.cwd(), ".daily-brief.json");
+const STATE_FILE = dataPath(".daily-brief.json");
 const SEND_FROM_HOUR = 9;
 const MAX_TESTS_PER_DAY = 2;
+const REPEAT_DAYS = 7;   // a stock sent within this window counts as a repeat
+const FORGET_DAYS = 14;  // drop memory older than this
 
-interface State { lastSent: string; tests: { date: string; count: number } }
+interface Seen { first: string; last: string; signals: SignalId[]; days: number }
+interface State { lastSent: string; tests: { date: string; count: number }; recent?: Record<string, Seen> }
 const g = globalThis as unknown as { __dailyBrief?: State };
 function state(): State {
   if (g.__dailyBrief) return g.__dailyBrief;
@@ -44,6 +52,65 @@ function state(): State {
   return (g.__dailyBrief = s);
 }
 function save() { try { writeFileSync(STATE_FILE, JSON.stringify(state()), "utf-8"); } catch { /* ignore */ } }
+
+const daysBetween = (a: string, b: string) =>
+  Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
+/**
+ * Split today's signals into genuinely new ideas and repeats. A repeat is a
+ * stock sent within REPEAT_DAYS whose signals haven't gained anything new.
+ */
+function partition(signals: EarlySignal[], today: string) {
+  const recent = state().recent ?? {};
+  const fresh: EarlySignal[] = [];
+  const watching: { sig: EarlySignal; seen: Seen }[] = [];
+  for (const sig of signals) {
+    const seen = recent[sig.row.symbol];
+    const isRecent = seen && daysBetween(seen.last, today) <= REPEAT_DAYS;
+    const gainedSignal = seen && sig.signals.some((x) => !seen.signals.includes(x));
+    if (isRecent && !gainedSignal) watching.push({ sig, seen }); else fresh.push(sig);
+  }
+  return { fresh, watching };
+}
+
+function remember(sent: EarlySignal[], watched: EarlySignal[], today: string) {
+  const s = state();
+  const recent = (s.recent ??= {});
+  for (const sig of [...sent, ...watched]) {
+    const prev = recent[sig.row.symbol];
+    const sameDay = prev?.last === today;
+    recent[sig.row.symbol] = {
+      first: prev?.first ?? today,
+      last: today,
+      signals: [...new Set([...(prev?.signals ?? []), ...sig.signals])],
+      days: (prev?.days ?? 0) + (sameDay ? 0 : 1),
+    };
+  }
+  for (const [sym, v] of Object.entries(recent)) {
+    if (daysBetween(v.last, today) > FORGET_DAYS) delete recent[sym];
+  }
+  save();
+}
+
+function watchingLine(watching: { sig: EarlySignal; seen: Seen }[]): string {
+  return watching
+    .map(({ sig, seen }) => `<b>${esc(sig.row.symbol)}</b> (יום ${seen.days + 1})`)
+    .join(", ");
+}
+
+/** The free message for days with nothing new — no AI call. */
+function quietMessage(watching: { sig: EarlySignal; seen: Seen }[], test: boolean): string {
+  const [y, m, d] = israelDate().split("-");
+  const lines = [
+    `🤖 <b>StockAgent — תקציר בוקר</b> · ${d}.${m}.${y}${test ? " (בדיקה)" : ""}`,
+    "אין היום סימנים מוקדמים חדשים — לא הופעל ניתוח AI (0 עלות).",
+  ];
+  if (watching.length) {
+    lines.push("", `👀 ממשיכים לעקוב, התזה לא השתנתה: ${watchingLine(watching)}`);
+  }
+  lines.push("", `🔗 <a href="${APP_URL}">פתח את StockAgent</a>`);
+  return lines.join("\n");
+}
 
 const israel = (opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", ...opts }).format(new Date());
@@ -69,7 +136,7 @@ function describe(s: EarlySignal): string {
 
 const INSTRUCTIONS = `You are a personal stock-research agent writing a short morning message (in Hebrew) for a private investor in Israel who trades US and Tel Aviv stocks.
 
-You get a list of stocks that today's screener flagged with EARLY signals — changes the plain ranking doesn't show yet. Pick the 3 to 5 most interesting ideas worth researching today, favouring signals that look early (a turn, a fresh breakout, a gap between fundamentals and price) over stories that are already obvious. Include a Tel Aviv stock if one is genuinely among the best.
+You get a list of stocks that today's screener flagged with EARLY signals — changes the plain ranking doesn't show yet. Pick up to 5 of the most interesting ideas worth researching today (fewer if the list is short), favouring signals that look early (a turn, a fresh breakout, a gap between fundamentals and price) over stories that are already obvious. Include a Tel Aviv stock if one is genuinely among the best.
 
 For each idea:
 - "why": 1-2 short sentences in plain Hebrew explaining what changed and why it could be early, citing the key numbers.
@@ -78,7 +145,9 @@ For each idea:
 Use only symbols exactly as listed and only the data given. Keep tickers and company names in English.`;
 
 
-async function compose(signals: EarlySignal[], test: boolean): Promise<string | { error: string }> {
+async function compose(
+  signals: EarlySignal[], watching: { sig: EarlySignal; seen: Seen }[], test: boolean,
+): Promise<{ text: string; sent: EarlySignal[] } | { error: string }> {
   const client = new OpenAI();
   const bySym = new Map(signals.map((s) => [s.row.symbol, s]));
   try {
@@ -109,9 +178,13 @@ async function compose(signals: EarlySignal[], test: boolean): Promise<string | 
       lines.push(`⚠️ ${esc(i.risk)}`);
       lines.push("");
     });
+    if (watching.length) {
+      lines.push(`👀 ממשיכים לעקוב, ללא שינוי: ${watchingLine(watching)}`);
+      lines.push("");
+    }
     lines.push(`🔗 <a href="${APP_URL}">פתח את StockAgent</a> · לחץ על מניה ואז "What's next" לחדשות`);
     lines.push("<i>מידע לצורכי מחקר בלבד, לא ייעוץ השקעות.</i>");
-    return lines.join("\n");
+    return { text: lines.join("\n"), sent: ideas.map((i) => bySym.get(i.symbol)!) };
   } catch (error) {
     if (error instanceof OpenAI.AuthenticationError) return { error: "bad_openai_key" };
     if (error instanceof OpenAI.APIError) {
@@ -132,7 +205,14 @@ export async function GET() {
     missing: missingConfig(),
     sentToday: state().lastSent === israelDate(),
     scannedStocks: rows.length,
-    signals: signals.map((s) => ({ symbol: s.row.symbol, name: s.row.name, score: Math.round(s.score), signals: s.signals })),
+    signals: (() => {
+      const { watching } = partition(signals, israelDate());
+      const rep = new Set(watching.map((w) => w.sig.row.symbol));
+      return signals.map((s) => ({
+        symbol: s.row.symbol, name: s.row.name, score: Math.round(s.score), signals: s.signals,
+        repeat: rep.has(s.row.symbol),
+      }));
+    })(),
   });
 }
 
@@ -159,22 +239,34 @@ export async function POST(req: NextRequest) {
   const signals = findEarlySignals(rows);
   if (!signals.length) return NextResponse.json({ skipped: "no_signals_today" });
 
+  const { fresh, watching } = partition(signals, today);
+
   sending = true;
   try {
     // Claim the slot before the paid call so parallel triggers can't double-send.
     if (test) s.tests.count += 1; else s.lastSent = today;
     save();
-    const text = await compose(signals, test);
-    if (typeof text !== "string") {
-      if (!test) { s.lastSent = ""; save(); } // let the next scheduled run retry
-      return NextResponse.json(text, { status: 502 });
+
+    // Nothing new: send the free "no change" note, skip the AI entirely.
+    if (!fresh.length) {
+      const ok = await sendTelegram(quietMessage(watching, test));
+      if (!ok) { if (!test) { s.lastSent = ""; save(); } return NextResponse.json({ error: "telegram_failed" }, { status: 502 }); }
+      remember([], watching.map((w) => w.sig), today);
+      return NextResponse.json({ sent: true, test, ai: false, newIdeas: 0, watching: watching.length });
     }
-    const ok = await sendTelegram(text);
+
+    const result = await compose(fresh, watching, test);
+    if ("error" in result) {
+      if (!test) { s.lastSent = ""; save(); } // let the next scheduled run retry
+      return NextResponse.json(result, { status: 502 });
+    }
+    const ok = await sendTelegram(result.text);
     if (!ok) {
       if (!test) { s.lastSent = ""; save(); }
       return NextResponse.json({ error: "telegram_failed" }, { status: 502 });
     }
-    return NextResponse.json({ sent: true, test, ideas: signals.length });
+    remember(result.sent, watching.map((w) => w.sig), today);
+    return NextResponse.json({ sent: true, test, ai: true, newIdeas: result.sent.length, watching: watching.length });
   } finally {
     sending = false;
   }

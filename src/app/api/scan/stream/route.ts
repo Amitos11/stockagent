@@ -3,6 +3,7 @@
  * Streams stock scan results via SSE. Uses Python/yfinance subprocess.
  */
 
+import { dataPath } from "@/lib/dataDir";
 import { NextRequest } from "next/server";
 import { spawn } from "child_process";
 import { join } from "path";
@@ -16,7 +17,7 @@ import { parseWeights } from "@/lib/types";
 // ── Persistent file cache ─────────────────────────────────────────────────────
 
 interface CacheEntry { result: ScanResult; expiresAt: number; }
-const CACHE_FILE   = join(process.cwd(), ".scan-cache.json");
+const CACHE_FILE   = dataPath(".scan-cache.json");
 const CACHE_TTL_MS = 120 * 60 * 1000; // 2 hours — first scan ~90s, then instant
 const memCache     = new Map<string, CacheEntry>();
 
