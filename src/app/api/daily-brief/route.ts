@@ -30,6 +30,7 @@ import { getAllStocks } from "@/lib/stockCache";
 import { findEarlySignals, SIGNAL_LABELS } from "@/lib/earlySignals";
 import type { EarlySignal, SignalId } from "@/lib/earlySignals";
 import { sendTelegram, escapeHtml as esc } from "@/lib/telegram";
+import { holdingsReport } from "@/lib/holdings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -99,7 +100,7 @@ function watchingLine(watching: { sig: EarlySignal; seen: Seen }[]): string {
 }
 
 /** The free message for days with nothing new — no AI call. */
-function quietMessage(watching: { sig: EarlySignal; seen: Seen }[], test: boolean): string {
+function quietMessage(watching: { sig: EarlySignal; seen: Seen }[], test: boolean, portfolio: string | null): string {
   const [y, m, d] = israelDate().split("-");
   const lines = [
     `🤖 <b>StockAgent — תקציר בוקר</b> · ${d}.${m}.${y}${test ? " (בדיקה)" : ""}`,
@@ -108,6 +109,7 @@ function quietMessage(watching: { sig: EarlySignal; seen: Seen }[], test: boolea
   if (watching.length) {
     lines.push("", `👀 ממשיכים לעקוב, התזה לא השתנתה: ${watchingLine(watching)}`);
   }
+  if (portfolio) lines.push("", portfolio);
   lines.push("", `🔗 <a href="${APP_URL}">פתח את StockAgent</a>`);
   return lines.join("\n");
 }
@@ -147,6 +149,7 @@ Use only symbols exactly as listed and only the data given. Keep tickers and com
 
 async function compose(
   signals: EarlySignal[], watching: { sig: EarlySignal; seen: Seen }[], test: boolean,
+  portfolio: string | null,
 ): Promise<{ text: string; sent: EarlySignal[] } | { error: string }> {
   const client = new OpenAI();
   const bySym = new Map(signals.map((s) => [s.row.symbol, s]));
@@ -182,6 +185,7 @@ async function compose(
       lines.push(`👀 ממשיכים לעקוב, ללא שינוי: ${watchingLine(watching)}`);
       lines.push("");
     }
+    if (portfolio) { lines.push(portfolio); lines.push(""); }
     lines.push(`🔗 <a href="${APP_URL}">פתח את StockAgent</a> · לחץ על מניה ואז "What's next" לחדשות`);
     lines.push("<i>מידע לצורכי מחקר בלבד, לא ייעוץ השקעות.</i>");
     return { text: lines.join("\n"), sent: ideas.map((i) => bySym.get(i.symbol)!) };
@@ -237,9 +241,11 @@ export async function POST(req: NextRequest) {
   const rows = getAllStocks();
   if (rows.length < 100) return NextResponse.json({ error: "no_scan_data", scannedStocks: rows.length }, { status: 409 });
   const signals = findEarlySignals(rows);
-  if (!signals.length) return NextResponse.json({ skipped: "no_signals_today" });
+  // No signals at all still sends the free quiet note (it carries the portfolio check).
 
   const { fresh, watching } = partition(signals, today);
+  // The owner's holdings (managed via the bot) — rules only, free.
+  const portfolio = await holdingsReport(rows).catch(() => null);
 
   sending = true;
   try {
@@ -249,13 +255,13 @@ export async function POST(req: NextRequest) {
 
     // Nothing new: send the free "no change" note, skip the AI entirely.
     if (!fresh.length) {
-      const ok = await sendTelegram(quietMessage(watching, test));
+      const ok = await sendTelegram(quietMessage(watching, test, portfolio));
       if (!ok) { if (!test) { s.lastSent = ""; save(); } return NextResponse.json({ error: "telegram_failed" }, { status: 502 }); }
       remember([], watching.map((w) => w.sig), today);
       return NextResponse.json({ sent: true, test, ai: false, newIdeas: 0, watching: watching.length });
     }
 
-    const result = await compose(fresh, watching, test);
+    const result = await compose(fresh, watching, test, portfolio);
     if ("error" in result) {
       if (!test) { s.lastSent = ""; save(); } // let the next scheduled run retry
       return NextResponse.json(result, { status: 502 });

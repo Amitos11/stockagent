@@ -1,0 +1,267 @@
+/**
+ * The owner's real holdings, managed by messaging the Telegram bot.
+ *
+ * Storage: a pinned message in the owner's Telegram chat, written by the bot
+ * in a human-readable format that is also parsed back. It's free, private,
+ * survives Render redeploys, and the owner always sees it at the top of the
+ * chat. A local file (DATA_DIR) is only a fast cache.
+ *
+ * Privacy: holdings are never returned by any public endpoint — they only
+ * flow into messages sent to the owner's own Telegram.
+ */
+import { readFileSync, writeFileSync, existsSync } from "fs";
+import type { StockRow } from "./types";
+import { ALL_TICKERS } from "./tickers";
+import { dataPath } from "./dataDir";
+import { tg, escapeHtml as esc } from "./telegram";
+import { computeWeightedScore } from "./scoring";
+import { healthTier } from "./signals";
+import { DEFAULT_WEIGHTS } from "./types";
+
+export interface Holding {
+  symbol: string;
+  qty: number;
+  /** Average buy price in display units: USD, or shekels (₪) for .TA. */
+  avg: number | null;
+}
+interface Store { holdings: Holding[]; pinnedId: number | null; loaded: boolean }
+
+const FILE = dataPath(".holdings.json");
+const g = globalThis as unknown as { __holdings?: Store };
+const UNIVERSE = new Set<string>(ALL_TICKERS as readonly string[]);
+
+// ── pinned-message format ─────────────────────────────────────────────────────
+const HEADER = "📌 התיק שלי";
+function render(h: Holding[]): string {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()).split("-");
+  const lines = [`${HEADER} · עודכן ${d}.${m}.${y}`];
+  if (!h.length) lines.push("(ריק — שלח למשל: קניתי 10 NVDA ב-145)");
+  for (const x of h) lines.push(`• ${x.symbol} · ${x.qty} @ ${x.avg ?? "?"}`);
+  return lines.join("\n");
+}
+function parsePinned(text: string): Holding[] | null {
+  if (!text.startsWith(HEADER)) return null;
+  const out: Holding[] = [];
+  for (const line of text.split("\n").slice(1)) {
+    const m = line.match(/^•\s*([A-Z0-9.\-]+)\s*·\s*([\d.]+)\s*@\s*([\d.]+|\?)/);
+    if (m) out.push({ symbol: m[1], qty: Number(m[2]), avg: m[3] === "?" ? null : Number(m[3]) });
+  }
+  return out;
+}
+
+// ── load / save ───────────────────────────────────────────────────────────────
+export async function loadHoldings(): Promise<Holding[]> {
+  const s = (g.__holdings ??= { holdings: [], pinnedId: null, loaded: false });
+  if (s.loaded) return s.holdings;
+  try {
+    if (existsSync(FILE)) {
+      const f = JSON.parse(readFileSync(FILE, "utf-8")) as { holdings: Holding[]; pinnedId: number | null };
+      s.holdings = f.holdings; s.pinnedId = f.pinnedId; s.loaded = true;
+      return s.holdings;
+    }
+  } catch { /* fall through to Telegram */ }
+  // After a redeploy: recover from the pinned message in the chat.
+  const chat = await tg<{ pinned_message?: { message_id: number; text?: string; from?: { is_bot?: boolean } } }>(
+    "getChat", { chat_id: process.env.TELEGRAM_CHAT_ID },
+  );
+  const pin = chat?.pinned_message;
+  const parsed = pin?.from?.is_bot && pin.text ? parsePinned(pin.text) : null;
+  if (parsed) { s.holdings = parsed; s.pinnedId = pin!.message_id; }
+  s.loaded = true;
+  return s.holdings;
+}
+
+async function saveHoldings(h: Holding[]): Promise<void> {
+  const s = (g.__holdings ??= { holdings: [], pinnedId: null, loaded: true });
+  s.holdings = h;
+  const text = render(h);
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  let edited = false;
+  if (s.pinnedId) edited = !!(await tg("editMessageText", { chat_id: chatId, message_id: s.pinnedId, text }));
+  if (!edited) {
+    const msg = await tg<{ message_id: number }>("sendMessage", { chat_id: chatId, text, disable_notification: true });
+    if (msg) {
+      s.pinnedId = msg.message_id;
+      await tg("pinChatMessage", { chat_id: chatId, message_id: msg.message_id, disable_notification: true });
+    }
+  }
+  try { writeFileSync(FILE, JSON.stringify({ holdings: s.holdings, pinnedId: s.pinnedId }), "utf-8"); } catch { /* ignore */ }
+}
+
+// ── understanding the owner's messages (rules, no AI, free) ──────────────────
+export type Command =
+  | { kind: "buy"; symbol: string; qty: number; price: number | null }
+  | { kind: "sell"; symbol: string; qty: number | null }
+  | { kind: "show" } | { kind: "help" } | { kind: "unknown"; reason: string };
+
+function resolveSymbol(text: string): string | null {
+  const stop = new Set(["AT", "BUY", "SELL", "BOUGHT", "SOLD", "OF", "THE", "SHARES", "USD", "ILS", "NIS"]);
+  // English words that are also real tickers (ALL = Allstate, ON = onsemi…):
+  // only treat them as the ticker if nothing else in the message is one.
+  const ambiguous = new Set(["ALL", "ON", "IT", "A", "ARE", "NOW", "BE", "GO", "SO", "AN", "OR", "FOR", "MY", "NEW", "KEY", "TRUE", "TWO", "BIG"]);
+  const found: string[] = [];
+  for (const raw of text.toUpperCase().match(/[A-Z][A-Z0-9]{0,5}(?:\.TA)?/g) ?? []) {
+    if (stop.has(raw)) continue;
+    if (UNIVERSE.has(raw)) found.push(raw);
+    else if (UNIVERSE.has(`${raw}.TA`)) found.push(`${raw}.TA`);
+  }
+  const clear = found.filter((f) => !ambiguous.has(f));
+  if (clear.length) return clear[0];
+  if (found.length) return found[0];
+  // Not in the scan universe but looks like a ticker: accept as-is (US) —
+  // it just won't have scan data.
+  const any = text.toUpperCase().match(/\b[A-Z]{1,5}(?:\.TA)?\b/);
+  return any && !stop.has(any[0]) ? any[0] : null;
+}
+
+function numbers(text: string): number[] {
+  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? [])
+    .map((n) => Number(/,\d{3}(?!\d)/.test(n) ? n.replace(/,/g, "") : n.replace(",", ".")))
+    .filter((n) => Number.isFinite(n));
+}
+
+export function parseCommand(text: string): Command {
+  const t = text.trim();
+  // (\b doesn't work next to Hebrew letters, so use explicit end/space checks.)
+  if (/^\/(start|help)(?=\s|$)|עזרה|^help$/i.test(t)) return { kind: "help" };
+  if (/^\/(portfolio|status)(?=\s|$)|^(התיק|תיק|מצב|מה המצב|portfolio|status)(?=[\s?!.]|$)/i.test(t)) return { kind: "show" };
+  const isBuy = /קני|קנה|הוספ|buy|bought|add/i.test(t);
+  const isSell = /מכר|מוכר|הורד|מחק|sell|sold|remove/i.test(t);
+  if (!isBuy && !isSell) return { kind: "unknown", reason: "no_action" };
+  const symbol = resolveSymbol(t.replace(/[א-ת]+/g, " "));
+  if (!symbol) return { kind: "unknown", reason: "no_symbol" };
+  const nums = numbers(t.replace(symbol.replace(/\.TA$/, ""), " "));
+  if (isSell) return { kind: "sell", symbol, qty: nums[0] ?? null };
+  if (!nums.length) return { kind: "unknown", reason: "no_qty" };
+  return { kind: "buy", symbol, qty: nums[0], price: nums[1] ?? null };
+}
+
+/** TASE prices: the owner types shekels; Yahoo quotes agorot. Pick the unit
+ *  that's closer to today's price, and store shekels. */
+function normalisePrice(symbol: string, price: number | null, row?: StockRow | null): number | null {
+  if (price == null || !symbol.endsWith(".TA") || !row?.price) return price;
+  const ila = row.price, ils = row.price / 100;
+  return Math.abs(price - ila) < Math.abs(price - ils) ? price / 100 : price;
+}
+
+export async function applyCommand(cmd: Command, row?: StockRow | null): Promise<string> {
+  const h = [...(await loadHoldings())];
+  if (cmd.kind === "buy") {
+    const price = normalisePrice(cmd.symbol, cmd.price, row);
+    const i = h.findIndex((x) => x.symbol === cmd.symbol);
+    if (i >= 0) {
+      const old = h[i];
+      const qty = old.qty + cmd.qty;
+      const avg = old.avg != null && price != null ? (old.avg * old.qty + price * cmd.qty) / qty : old.avg ?? price;
+      h[i] = { symbol: cmd.symbol, qty, avg: avg != null ? Math.round(avg * 100) / 100 : null };
+    } else {
+      h.push({ symbol: cmd.symbol, qty: cmd.qty, avg: price });
+    }
+    await saveHoldings(h);
+    const cur = cmd.symbol.endsWith(".TA") ? "₪" : "$";
+    return `✅ נוסף: <b>${esc(cmd.symbol)}</b> · ${cmd.qty}${price != null ? ` במחיר ${cur}${price}` : " (בלי מחיר קנייה — אפשר להוסיף: קניתי 10 X ב-145)"}`;
+  }
+  if (cmd.kind === "sell") {
+    const i = h.findIndex((x) => x.symbol === cmd.symbol);
+    if (i < 0) return `לא מצאתי את ${esc(cmd.symbol)} בתיק.`;
+    if (cmd.qty == null || cmd.qty >= h[i].qty) {
+      h.splice(i, 1);
+      await saveHoldings(h);
+      return `✅ <b>${esc(cmd.symbol)}</b> הוסרה מהתיק.`;
+    }
+    h[i] = { ...h[i], qty: h[i].qty - cmd.qty };
+    await saveHoldings(h);
+    return `✅ <b>${esc(cmd.symbol)}</b>: נשארו ${h[i].qty}.`;
+  }
+  return "";
+}
+
+export const HELP = [
+  "🤖 <b>ניהול התיק</b>",
+  "• <code>קניתי 10 NVDA ב-145</code> — הוספה (מחיר בשקלים למניות ת״א)",
+  "• <code>מכרתי 5 NVDA</code> — מכירה חלקית, או <code>מכרתי NVDA</code> להסרה",
+  "• <code>התיק</code> — מצב התיק עכשיו",
+  "מניות ת״א אפשר לכתוב גם בלי .TA (למשל POLI).",
+].join("\n");
+
+// ── analysis: what's worth knowing about each holding today ──────────────────
+let fx: { rate: number; at: number } | null = null;
+async function usdIls(): Promise<number | null> {
+  if (fx && Date.now() - fx.at < 6 * 3600_000) return fx.rate;
+  try {
+    const r = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/USDILS=X?range=1d&interval=1d", {
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    const j = (await r.json()) as { chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } };
+    const rate = j.chart?.result?.[0]?.meta?.regularMarketPrice;
+    if (rate) { fx = { rate, at: Date.now() }; return rate; }
+  } catch { /* ignore */ }
+  return null;
+}
+
+const pct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+
+/** The "💼 your portfolio" section for Telegram. Rules only — free. */
+export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: boolean } = {}): Promise<string | null> {
+  const h = await loadHoldings();
+  if (!h.length) return null;
+  const bySym = new Map(rows.map((r) => [r.symbol, r]));
+  const rate = await usdIls();
+
+  const lines: string[] = ["💼 <b>התיק שלך</b>"];
+  const values: { symbol: string; sector: string; ils: number }[] = [];
+  let alertsCount = 0;
+
+  for (const x of h) {
+    const r = bySym.get(x.symbol);
+    if (!r?.price) { lines.push(`• <b>${esc(x.symbol)}</b> — אין נתונים בסריקה`); continue; }
+    const now = x.symbol.endsWith(".TA") ? r.price / 100 : r.price;
+    const pl = x.avg ? now / x.avg - 1 : null;
+    const score = computeWeightedScore(r, DEFAULT_WEIGHTS);
+    if (rate) values.push({ symbol: x.symbol, sector: r.sector ?? "Other", ils: x.qty * (x.symbol.endsWith(".TA") ? now : now * rate) });
+
+    const alerts: string[] = [];
+    if (r.qualitySentiment != null && r.qualitySentiment < 25) alerts.push(`לחץ מכירה (3 חודשים ${pct(r.momentum3m ?? 0)})`);
+    if (healthTier(r).level === "risk") alerts.push("מאזן בסיכון גבוה");
+    if (r.fiftyTwoWeekLow && r.price <= r.fiftyTwoWeekLow * 1.05) alerts.push("קרוב לשפל השנתי");
+    if (r.dayChange != null && Math.abs(r.dayChange) >= 5) alerts.push(`תזוזה חדה אתמול ${r.dayChange >= 0 ? "+" : ""}${r.dayChange.toFixed(1)}%`);
+    if (score < 40) alerts.push(`ציון נמוך (${score.toFixed(0)})`);
+    if (pl != null && pl <= -0.2) alerts.push(`הפסד של ${pct(pl)} מהקנייה`);
+    alertsCount += alerts.length;
+
+    if (opts.onlyAlerts && !alerts.length) continue;
+    lines.push(`• <b>${esc(x.symbol)}</b> · ציון ${score.toFixed(0)}${pl != null ? ` · ${pct(pl)} מהקנייה` : ""}`);
+    for (const a of alerts) lines.push(`   ⚠️ ${esc(a)}`);
+
+    // A stronger stock from the same sector to look at, if this one weakens.
+    if (alerts.length) {
+      const held = new Set(h.map((y) => y.symbol));
+      const alt = rows
+        .filter((o) => o.sector === r.sector && !held.has(o.symbol) && o.qualityGrowth != null && o.price)
+        .map((o) => ({ o, s: computeWeightedScore(o, DEFAULT_WEIGHTS) }))
+        .filter(({ s }) => s >= score + 15)
+        .sort((a, b) => b.s - a.s)[0];
+      if (alt) lines.push(`   🔁 לבדיקה באותו ענף: <b>${esc(alt.o.symbol)}</b> (ציון ${alt.s.toFixed(0)})`);
+    }
+  }
+
+  // Concentration across the whole portfolio (in shekels).
+  const total = values.reduce((a, v) => a + v.ils, 0);
+  if (total > 0 && values.length >= 2) {
+    const top = [...values].sort((a, b) => b.ils - a.ils)[0];
+    if (top.ils / total > 0.35) { lines.push(`⚖️ ${esc(top.symbol)} היא ${(top.ils / total * 100).toFixed(0)}% מהתיק — ריכוזיות גבוהה`); alertsCount++; }
+    // "TASE" is the Tel Aviv market label, not an industry, and the owner
+    // holds Israeli stocks on purpose — so it doesn't count as a sector here.
+    const bySector = new Map<string, number>();
+    for (const v of values) if (v.sector !== "TASE") bySector.set(v.sector, (bySector.get(v.sector) ?? 0) + v.ils);
+    const [sec, val] = [...bySector.entries()].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+    if (sec && val / total > 0.5) { lines.push(`⚖️ ${(val / total * 100).toFixed(0)}% מהתיק בענף אחד (${esc(sec)})`); alertsCount++; }
+  }
+
+  if (opts.onlyAlerts) {
+    if (!alertsCount) return "💼 <b>התיק שלך</b>: אין התראות היום ✅";
+    return lines.join("\n");
+  }
+  if (!alertsCount) lines.push("✅ אין התראות — שום שינוי מהותי בתיק.");
+  return lines.join("\n");
+}

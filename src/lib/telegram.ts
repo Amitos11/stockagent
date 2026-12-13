@@ -40,3 +40,29 @@ export async function sendTelegram(text: string): Promise<boolean> {
   }
   return true;
 }
+
+/** Call any Telegram Bot API method; returns the `result` or null on failure. */
+export async function tg<T = unknown>(method: string, body: Record<string, unknown>): Promise<T | null> {
+  if (!process.env.TELEGRAM_BOT_TOKEN) return null;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const j = (await r.json()) as { ok: boolean; result?: T; description?: string };
+    if (!j.ok) { console.error(`[telegram] ${method}:`, j.description); return null; }
+    return j.result ?? null;
+  } catch (e) {
+    console.error(`[telegram] ${method} failed:`, e);
+    return null;
+  }
+}
+
+/** Secret Telegram echoes on every webhook call, derived from the bot token
+ *  so no extra setting is needed. Proves a webhook request came from Telegram. */
+export async function webhookSecret(): Promise<string> {
+  const data = new TextEncoder().encode(`stockagent-webhook:${process.env.TELEGRAM_BOT_TOKEN ?? ""}`);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
