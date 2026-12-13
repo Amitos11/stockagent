@@ -62,7 +62,7 @@ async function handle(text: string): Promise<void> {
     return;
   }
   const row = cmd.kind === "buy" ? await quickRow(cmd.symbol) : null;
-  await sendTelegram(await applyCommand(cmd, row));
+  await sendTelegram(await applyCommand(cmd, row, quickRow));
 }
 
 export async function POST(req: NextRequest) {

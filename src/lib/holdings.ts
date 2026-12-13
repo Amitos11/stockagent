@@ -90,6 +90,7 @@ async function saveHoldings(h: Holding[]): Promise<void> {
 
 // ── understanding the owner's messages (rules, no AI, free) ──────────────────
 export type Command =
+  | { kind: "set"; items: { symbol: string; qty: number; price: number | null }[]; bad: string[] }
   | { kind: "buy"; symbol: string; qty: number; price: number | null }
   | { kind: "sell"; symbol: string; qty: number | null }
   | { kind: "show" } | { kind: "help" } | { kind: "unknown"; reason: string };
@@ -122,6 +123,22 @@ function numbers(text: string): number[] {
 
 export function parseCommand(text: string): Command {
   const t = text.trim();
+  // "/set" (or "התיק שלי:") followed by one holding per line replaces the
+  // whole portfolio — e.g. pasted from a broker screenshot:
+  //   /set
+  //   POLI 500 74.25
+  //   NVDA 10 145
+  if (/^(\/set|התיק שלי\s*:)/i.test(t)) {
+    const items: { symbol: string; qty: number; price: number | null }[] = [];
+    const bad: string[] = [];
+    for (const line of t.split("\n").slice(1).map((l) => l.trim()).filter(Boolean)) {
+      const symbol = resolveSymbol(line.replace(/[א-ת]+/g, " "));
+      const nums = symbol ? numbers(line.replace(symbol.replace(/\.TA$/, ""), " ")) : [];
+      if (symbol && nums.length) items.push({ symbol, qty: nums[0], price: nums[1] ?? null });
+      else bad.push(line);
+    }
+    return { kind: "set", items, bad };
+  }
   // (\b doesn't work next to Hebrew letters, so use explicit end/space checks.)
   if (/^\/(start|help)(?=\s|$)|עזרה|^help$/i.test(t)) return { kind: "help" };
   if (/^\/(portfolio|status)(?=\s|$)|^(התיק|תיק|מצב|מה המצב|portfolio|status)(?=[\s?!.]|$)/i.test(t)) return { kind: "show" };
@@ -144,7 +161,28 @@ function normalisePrice(symbol: string, price: number | null, row?: StockRow | n
   return Math.abs(price - ila) < Math.abs(price - ils) ? price / 100 : price;
 }
 
-export async function applyCommand(cmd: Command, row?: StockRow | null): Promise<string> {
+export async function applyCommand(
+  cmd: Command, row?: StockRow | null, rowFor?: (symbol: string) => Promise<StockRow | null>,
+): Promise<string> {
+  if (cmd.kind === "set") {
+    if (!cmd.items.length) return "לא זיהיתי אף שורה. פורמט: סימול כמות מחיר, שורה לכל מניה.";
+    const merged = new Map<string, Holding>();
+    for (const it of cmd.items) {
+      const r = rowFor ? await rowFor(it.symbol) : null;
+      const price = normalisePrice(it.symbol, it.price, r);
+      const prev = merged.get(it.symbol);
+      if (prev) {
+        const qty = prev.qty + it.qty;
+        const avg = prev.avg != null && price != null ? (prev.avg * prev.qty + price * it.qty) / qty : prev.avg ?? price;
+        merged.set(it.symbol, { symbol: it.symbol, qty, avg: avg != null ? Math.round(avg * 100) / 100 : null });
+      } else merged.set(it.symbol, { symbol: it.symbol, qty: it.qty, avg: price });
+    }
+    await saveHoldings([...merged.values()]);
+    const lines = [`✅ התיק עודכן: ${merged.size} מניות.`];
+    if (cmd.bad.length) lines.push(`⚠️ לא הבנתי ${cmd.bad.length} שורות: ${cmd.bad.map(esc).join(" | ")}`);
+    lines.push("שלח <code>התיק</code> כדי לראות את המצב מול הנתונים.");
+    return lines.join("\n");
+  }
   const h = [...(await loadHoldings())];
   if (cmd.kind === "buy") {
     const price = normalisePrice(cmd.symbol, cmd.price, row);
@@ -181,6 +219,7 @@ export const HELP = [
   "• <code>קניתי 10 NVDA ב-145</code> — הוספה (מחיר בשקלים למניות ת״א)",
   "• <code>מכרתי 5 NVDA</code> — מכירה חלקית, או <code>מכרתי NVDA</code> להסרה",
   "• <code>התיק</code> — מצב התיק עכשיו",
+  "• <code>/set</code> ואחריו שורה לכל מניה (סימול כמות מחיר) — טעינת כל התיק בבת אחת",
   "מניות ת״א אפשר לכתוב גם בלי .TA (למשל POLI).",
 ].join("\n");
 
