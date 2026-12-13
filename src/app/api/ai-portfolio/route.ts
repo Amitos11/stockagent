@@ -7,7 +7,10 @@
  * recorded so the user can measure the portfolio's performance over time.
  *
  * GET  → this month's portfolio (if any), free.
- * POST → build it (or rebuild — at most once a day). ~3–5¢ per build, using
+ * POST → build it (or rebuild — at most once a day). ?auto=1 builds only if
+ *        this month has no portfolio yet (used after scans and by the daily
+ *        GitHub job). Every build is sent to Telegram as a permanent record.
+ *        ~3–5¢ per build, using
  *        the same OPENAI_API_KEY as "What's next". No web search: it works
  *        from the scan data only.
  *
@@ -15,7 +18,7 @@
  * candidate list, at most 2 per sector, weights normalised to 100%.
  */
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
@@ -26,6 +29,8 @@ import { computeWeightedScore, hasMinData } from "@/lib/scoring";
 import { riskFlags, buildSectorPEMap, healthTier } from "@/lib/signals";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
 import type { StockRow } from "@/lib/types";
+import { fmtPrice } from "@/lib/formatters";
+import { sendTelegram, telegramConfigured, escapeHtml as esc } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -156,6 +161,26 @@ async function build(): Promise<Portfolio | { error: string }> {
   }
 }
 
+/** Telegram record of a freshly built portfolio — the user's permanent copy. */
+function telegramText(p: Portfolio): string {
+  const [y, m, d] = p.builtOn.split("-");
+  const il = p.picks.filter((k) => k.symbol.endsWith(".TA")).length;
+  const lines = [
+    `📊 <b>StockAgent — תיק ה-AI לחודש ${m}/${y}</b>`,
+    `נבנה ב-${d}.${m}.${y} · ${p.picks.length} מניות · ${il} ישראליות / ${p.picks.length - il} אמריקאיות`,
+    "",
+    esc(p.strategy),
+    "",
+  ];
+  p.picks.forEach((k, i) => {
+    lines.push(`${i + 1}. <b>${esc(k.symbol)}</b> — ${esc(k.name)} · <b>${k.weight.toFixed(1)}%</b> · כניסה ${esc(fmtPrice(k.entryPrice, k.symbol, k.currency))}`);
+    lines.push(`   ${esc(k.reason)}`);
+  });
+  lines.push("");
+  lines.push("<i>שמור את ההודעה הזו כרישום — מחירי הכניסה כאן הם נקודת המדידה. מידע לצורכי מחקר, לא ייעוץ השקעות.</i>");
+  return lines.join("\n");
+}
+
 let inFlight: Promise<Portfolio | { error: string }> | null = null;
 
 export async function GET() {
@@ -167,9 +192,13 @@ export async function GET() {
   });
 }
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   if (!process.env.OPENAI_API_KEY) return NextResponse.json({ error: "no_key" }, { status: 503 });
+  const auto = req.nextUrl.searchParams.get("auto") === "1";
   const current = load();
+  if (auto && current && current.month === thisMonth()) {
+    return NextResponse.json({ skipped: "already_built_this_month", portfolio: current });
+  }
   if (current && current.builtOn === israelDate()) {
     return NextResponse.json({ error: "already_built_today", portfolio: current }, { status: 429 });
   }
@@ -178,5 +207,6 @@ export async function POST() {
   inFlight = null;
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: 502 });
   persist(result);
-  return NextResponse.json({ portfolio: result, canBuild: false });
+  const sent = telegramConfigured() ? await sendTelegram(telegramText(result)) : false;
+  return NextResponse.json({ portfolio: result, canBuild: false, sentToTelegram: sent });
 }

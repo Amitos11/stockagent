@@ -38,6 +38,11 @@ jobs:
           curl -sS -N --max-time 300 "$APP/api/scan/stream?limit=500" > /dev/null || true
           curl -sS "$APP/api/daily-brief" | head -c 600; echo
 
+      - name: Make sure this month's AI portfolio exists
+        run: |
+          # Builds (and sends to Telegram) only if this month has none yet.
+          curl -sS -X POST "$APP/api/ai-portfolio?auto=1" | head -c 300; echo
+
       - name: Send the brief
         run: |
           URL="$APP/api/daily-brief"

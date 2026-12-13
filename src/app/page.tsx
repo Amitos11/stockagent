@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
@@ -252,6 +252,16 @@ export default function DashboardPage() {
       .catch(() => { /* leave unmarked */ });
     return () => { cancelled = true; };
   }, [visibleSymbols, scanning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Make sure this month's AI portfolio exists once a scan has finished. The
+  // server builds only if the month has none yet (and sends it to Telegram),
+  // so repeated scans or visitors don't add cost.
+  const portfolioChecked = useRef(false);
+  useEffect(() => {
+    if (scanning || !partialRows.length || portfolioChecked.current) return;
+    portfolioChecked.current = true;
+    fetch("/api/ai-portfolio?auto=1", { method: "POST" }).catch(() => { /* best effort */ });
+  }, [scanning, partialRows.length]);
 
   const emptyHint =
     !liveRows.length && !scanning          ? "Run a scan to see results" :
