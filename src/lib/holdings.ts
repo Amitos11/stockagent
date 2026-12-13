@@ -21,9 +21,19 @@ import { DEFAULT_WEIGHTS } from "./types";
 export interface Holding {
   symbol: string;
   qty: number;
-  /** Average buy price in display units: USD, or shekels (₪) for .TA. */
+  /** Average buy price in display units: USD, or shekels (₪) for .TA and funds. */
   avg: number | null;
+  /** Index-tracking fund (not on Yahoo): the index it follows… */
+  track?: string;
+  /** …and fund price ÷ index level, captured when it was added. */
+  k?: number;
 }
+
+/** Funds the owner can hold, by the index they track (Yahoo symbols). */
+export const FUND_INDEX: Record<string, { index: string; label: string; exact: boolean }> = {
+  TA125:   { index: "^TA125.TA", label: "קרן מחקה ת״א 125",       exact: true },
+  DEFENSE: { index: "207.TA",    label: "קרן סל ת״א ביטחוניות",    exact: false },
+};
 interface Store { holdings: Holding[]; pinnedId: number | null; loaded: boolean }
 
 const FILE = dataPath(".holdings.json");
@@ -36,15 +46,20 @@ function render(h: Holding[]): string {
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()).split("-");
   const lines = [`${HEADER} · עודכן ${d}.${m}.${y}`];
   if (!h.length) lines.push("(ריק — שלח למשל: קניתי 10 NVDA ב-145)");
-  for (const x of h) lines.push(`• ${x.symbol} · ${x.qty} @ ${x.avg ?? "?"}`);
+  for (const x of h) {
+    lines.push(`• ${x.symbol} · ${x.qty} @ ${x.avg ?? "?"}${x.track && x.k ? ` ~ ${x.track}×${x.k.toPrecision(6)}` : ""}`);
+  }
   return lines.join("\n");
 }
 function parsePinned(text: string): Holding[] | null {
   if (!text.startsWith(HEADER)) return null;
   const out: Holding[] = [];
   for (const line of text.split("\n").slice(1)) {
-    const m = line.match(/^•\s*([A-Z0-9.\-]+)\s*·\s*([\d.]+)\s*@\s*([\d.]+|\?)/);
-    if (m) out.push({ symbol: m[1], qty: Number(m[2]), avg: m[3] === "?" ? null : Number(m[3]) });
+    const m = line.match(/^•\s*([A-Z0-9.:\-]+)\s*·\s*([\d.]+)\s*@\s*([\d.]+|\?)(?:\s*~\s*(\S+)×([\d.e\-]+))?/);
+    if (m) out.push({
+      symbol: m[1], qty: Number(m[2]), avg: m[3] === "?" ? null : Number(m[3]),
+      ...(m[4] && m[5] ? { track: m[4], k: Number(m[5]) } : {}),
+    });
   }
   return out;
 }
@@ -90,7 +105,7 @@ async function saveHoldings(h: Holding[]): Promise<void> {
 
 // ── understanding the owner's messages (rules, no AI, free) ──────────────────
 export type Command =
-  | { kind: "set"; items: { symbol: string; qty: number; price: number | null }[]; bad: string[] }
+  | { kind: "set"; items: { symbol: string; qty: number; price: number | null; fund?: { key: string; now: number } }[]; bad: string[] }
   | { kind: "buy"; symbol: string; qty: number; price: number | null }
   | { kind: "sell"; symbol: string; qty: number | null }
   | { kind: "show" } | { kind: "help" } | { kind: "unknown"; reason: string };
@@ -129,9 +144,18 @@ export function parseCommand(text: string): Command {
   //   POLI 500 74.25
   //   NVDA 10 145
   if (/^(\/set|התיק שלי\s*:)/i.test(t)) {
-    const items: { symbol: string; qty: number; price: number | null }[] = [];
+    const items: { symbol: string; qty: number; price: number | null; fund?: { key: string; now: number } }[] = [];
     const bad: string[] = [];
     for (const line of t.split("\n").slice(1).map((l) => l.trim()).filter(Boolean)) {
+      // FUND <TA125|DEFENSE> <units> <average buy price ₪> <today's price ₪>
+      const f = line.match(/^(?:FUND|קרן)\s+([A-Z0-9]+)\s+([\d.,]+)\s+([\d.]+)\s+([\d.]+)/i);
+      if (f) {
+        const key = f[1].toUpperCase();
+        if (FUND_INDEX[key]) {
+          items.push({ symbol: `FUND:${key}`, qty: Number(f[2].replace(/,/g, "")), price: Number(f[3]), fund: { key, now: Number(f[4]) } });
+        } else bad.push(line);
+        continue;
+      }
       const symbol = resolveSymbol(line.replace(/[א-ת]+/g, " "));
       const nums = symbol ? numbers(line.replace(symbol.replace(/\.TA$/, ""), " ")) : [];
       if (symbol && nums.length) items.push({ symbol, qty: nums[0], price: nums[1] ?? null });
@@ -168,6 +192,14 @@ export async function applyCommand(
     if (!cmd.items.length) return "לא זיהיתי אף שורה. פורמט: סימול כמות מחיר, שורה לכל מניה.";
     const merged = new Map<string, Holding>();
     for (const it of cmd.items) {
+      if (it.fund) {
+        const idx = rowFor ? await rowFor(FUND_INDEX[it.fund.key].index) : null;
+        merged.set(it.symbol, {
+          symbol: it.symbol, qty: it.qty, avg: it.price, track: FUND_INDEX[it.fund.key].index,
+          ...(idx?.price ? { k: it.fund.now / idx.price } : {}),
+        });
+        continue;
+      }
       const r = rowFor ? await rowFor(it.symbol) : null;
       const price = normalisePrice(it.symbol, it.price, r);
       const prev = merged.get(it.symbol);
@@ -220,6 +252,7 @@ export const HELP = [
   "• <code>מכרתי 5 NVDA</code> — מכירה חלקית, או <code>מכרתי NVDA</code> להסרה",
   "• <code>התיק</code> — מצב התיק עכשיו",
   "• <code>/set</code> ואחריו שורה לכל מניה (סימול כמות מחיר) — טעינת כל התיק בבת אחת",
+  "• קרן מחקה בתוך /set: <code>FUND TA125 יחידות מחיר-קנייה מחיר-היום</code> (גם DEFENSE)",
   "מניות ת״א אפשר לכתוב גם בלי .TA (למשל POLI).",
 ].join("\n");
 
@@ -240,6 +273,18 @@ async function usdIls(): Promise<number | null> {
 
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 
+/** Index level and daily change from Yahoo (for index-tracking funds). */
+async function indexQuote(symbol: string): Promise<{ price: number; day: number | null } | null> {
+  try {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
+      { headers: { "User-Agent": "Mozilla/5.0" } });
+    const j = (await r.json()) as { chart?: { result?: { meta?: { regularMarketPrice?: number; chartPreviousClose?: number } }[] } };
+    const m = j.chart?.result?.[0]?.meta;
+    if (!m?.regularMarketPrice) return null;
+    return { price: m.regularMarketPrice, day: m.chartPreviousClose ? m.regularMarketPrice / m.chartPreviousClose - 1 : null };
+  } catch { return null; }
+}
+
 /** The "💼 your portfolio" section for Telegram. Rules only — free. */
 export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: boolean } = {}): Promise<string | null> {
   const h = await loadHoldings();
@@ -252,8 +297,41 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
   let alertsCount = 0;
 
   for (const x of h) {
+    if (x.track) {
+      // Index-tracking fund: estimate today's fund price from its index.
+      const key = x.symbol.replace(/^FUND:/, "");
+      const meta = FUND_INDEX[key];
+      const q = await indexQuote(x.track);
+      if (!q || !x.k) { lines.push(`• <b>${esc(meta?.label ?? x.symbol)}</b> — אין נתון מדד כרגע`); continue; }
+      const now = x.k * q.price;
+      const pl = x.avg ? now / x.avg - 1 : null;
+      values.push({ symbol: meta?.label ?? x.symbol, sector: "Fund", ils: x.qty * now });
+      const alerts: string[] = [];
+      if (pl != null && pl <= -0.2) alerts.push(`הפסד של ${pct(pl)} מהקנייה`);
+      if (q.day != null && Math.abs(q.day) >= 0.025) alerts.push(`המדד זז ${pct(q.day)} ביום`);
+      alertsCount += alerts.length;
+      if (opts.onlyAlerts && !alerts.length) continue;
+      lines.push(`• <b>${esc(meta?.label ?? x.symbol)}</b>${pl != null ? ` · ${pct(pl)} מהקנייה` : ""}${meta && !meta.exact ? " (מוערך לפי המדד)" : ""}`);
+      for (const a of alerts) lines.push(`   ⚠️ ${esc(a)}`);
+      continue;
+    }
     const r = bySym.get(x.symbol);
-    if (!r?.price) { lines.push(`• <b>${esc(x.symbol)}</b> — אין נתונים בסריקה`); continue; }
+    if (!r?.price) {
+      // Not in the scan universe (e.g. a penny stock): price-only tracking.
+      const q = await indexQuote(x.symbol);
+      if (!q) { lines.push(`• <b>${esc(x.symbol)}</b> — אין נתונים`); continue; }
+      const now = x.symbol.endsWith(".TA") ? q.price / 100 : q.price;
+      const pl = x.avg ? now / x.avg - 1 : null;
+      if (rate) values.push({ symbol: x.symbol, sector: "Other", ils: x.qty * (x.symbol.endsWith(".TA") ? now : now * rate) });
+      const alerts: string[] = [];
+      if (pl != null && pl <= -0.2) alerts.push(`הפסד של ${pct(pl)} מהקנייה`);
+      if (q.day != null && Math.abs(q.day) >= 0.05) alerts.push(`תזוזה חדה ${pct(q.day)} ביום`);
+      alertsCount += alerts.length;
+      if (opts.onlyAlerts && !alerts.length) continue;
+      lines.push(`• <b>${esc(x.symbol)}</b>${pl != null ? ` · ${pct(pl)} מהקנייה` : ""} (מחוץ לסריקה — מחיר בלבד, בלי ציון)`);
+      for (const al of alerts) lines.push(`   ⚠️ ${esc(al)}`);
+      continue;
+    }
     const now = x.symbol.endsWith(".TA") ? r.price / 100 : r.price;
     const pl = x.avg ? now / x.avg - 1 : null;
     const score = computeWeightedScore(r, DEFAULT_WEIGHTS);
@@ -273,7 +351,9 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
     for (const a of alerts) lines.push(`   ⚠️ ${esc(a)}`);
 
     // A stronger stock from the same sector to look at, if this one weakens.
-    if (alerts.length) {
+    // Skipped for Tel Aviv stocks: their data only says "TASE" (the market),
+    // so "same sector" would pair, say, a defense company with an energy one.
+    if (alerts.length && r.sector !== "TASE") {
       const held = new Set(h.map((y) => y.symbol));
       const alt = rows
         .filter((o) => o.sector === r.sector && !held.has(o.symbol) && o.qualityGrowth != null && o.price)
@@ -292,7 +372,7 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
     // "TASE" is the Tel Aviv market label, not an industry, and the owner
     // holds Israeli stocks on purpose — so it doesn't count as a sector here.
     const bySector = new Map<string, number>();
-    for (const v of values) if (v.sector !== "TASE") bySector.set(v.sector, (bySector.get(v.sector) ?? 0) + v.ils);
+    for (const v of values) if (v.sector !== "TASE" && v.sector !== "Fund") bySector.set(v.sector, (bySector.get(v.sector) ?? 0) + v.ils);
     const [sec, val] = [...bySector.entries()].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
     if (sec && val / total > 0.5) { lines.push(`⚖️ ${(val / total * 100).toFixed(0)}% מהתיק בענף אחד (${esc(sec)})`); alertsCount++; }
   }
