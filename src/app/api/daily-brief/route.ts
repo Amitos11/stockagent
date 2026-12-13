@@ -24,6 +24,7 @@ import { join } from "path";
 import { getAllStocks } from "@/lib/stockCache";
 import { findEarlySignals, SIGNAL_LABELS } from "@/lib/earlySignals";
 import type { EarlySignal } from "@/lib/earlySignals";
+import { sendTelegram, escapeHtml as esc } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -76,7 +77,6 @@ For each idea:
 "mood": one sentence in Hebrew summarising what today's signals say overall.
 Use only symbols exactly as listed and only the data given. Keep tickers and company names in English.`;
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function compose(signals: EarlySignal[], test: boolean): Promise<string | { error: string }> {
   const client = new OpenAI();
@@ -111,7 +111,7 @@ async function compose(signals: EarlySignal[], test: boolean): Promise<string | 
     });
     lines.push(`🔗 <a href="${APP_URL}">פתח את StockAgent</a> · לחץ על מניה ואז "What's next" לחדשות`);
     lines.push("<i>מידע לצורכי מחקר בלבד, לא ייעוץ השקעות.</i>");
-    return lines.join("\n").slice(0, 4000);
+    return lines.join("\n");
   } catch (error) {
     if (error instanceof OpenAI.AuthenticationError) return { error: "bad_openai_key" };
     if (error instanceof OpenAI.APIError) {
@@ -121,16 +121,6 @@ async function compose(signals: EarlySignal[], test: boolean): Promise<string | 
     console.error("[daily-brief] failed:", error);
     return { error: "failed" };
   }
-}
-
-async function sendTelegram(text: string): Promise<boolean> {
-  const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true }),
-  });
-  if (!r.ok) console.error("[daily-brief] telegram", r.status, (await r.text()).slice(0, 200));
-  return r.ok;
 }
 
 // ── handlers ──────────────────────────────────────────────────────────────────
