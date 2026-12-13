@@ -29,3 +29,4 @@ __pycache__/
 *.pyc
 .whats-next-cache.json
 .ai-portfolio.json
+.daily-brief.json
