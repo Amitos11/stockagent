@@ -1,0 +1,55 @@
+# Personal agent: every weekday morning, refresh the scan and send the
+# StockAgent brief to Telegram.
+#
+# GitHub cron runs in UTC and Israel moves between UTC+2 (winter) and UTC+3
+# (summer), so this fires at 06:05 and 07:05 UTC. The app only sends once a
+# day and only from 09:00 Israel time, so exactly one of the two runs sends.
+#
+# Run it by hand from the Actions tab ("Run workflow") with "test" ticked to
+# get a test brief immediately.
+
+name: Daily brief
+
+on:
+  schedule:
+    - cron: "5 6 * * 1-5"
+    - cron: "5 7 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test brief now (ignores the 09:00 rule; max 2 a day)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: daily-brief
+  cancel-in-progress: false
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP: https://stockagent-zudp.onrender.com
+    steps:
+      - name: Refresh the scan
+        run: |
+          # Streams the full scan; returns instantly if the 2-hour cache is warm.
+          curl -sS -N --max-time 300 "$APP/api/scan/stream?limit=500" > /dev/null || true
+          curl -sS "$APP/api/daily-brief" | head -c 600; echo
+
+      - name: Send the brief
+        run: |
+          URL="$APP/api/daily-brief"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.test }}" = "true" ]; then
+            URL="$URL?test=1"
+          fi
+          code=$(curl -sS -o resp.json -w "%{http_code}" -X POST "$URL")
+          echo "HTTP $code"; cat resp.json; echo
+          # 409 = scan data not ready yet: refresh once more and retry.
+          if [ "$code" = "409" ]; then
+            curl -sS -N --max-time 300 "$APP/api/scan/stream?limit=500" > /dev/null || true
+            code=$(curl -sS -o resp.json -w "%{http_code}" -X POST "$URL")
+            echo "retry HTTP $code"; cat resp.json; echo
+          fi
+          if [ "$code" -ge 500 ]; then exit 1; fi
