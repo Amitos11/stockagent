@@ -3,8 +3,8 @@
  *
  * GET   → today's early signals (rules only, free, no AI) + whether today's
  *         brief was sent. Handy to see what the agent is looking at.
- * POST  → build and send the brief to Telegram. Triggered every weekday
- *         morning by a GitHub Actions schedule (.github/workflows/daily-brief.yml).
+ * POST  → build and send the brief to Telegram. Triggered every weekday at
+ *         09:00 Israel time by the server's own scheduler (src/lib/scheduler.ts).
  *         ?test=1 sends a test brief right away (max 2 a day).
  *
  * No repeats: a stock sent in the last REPEAT_DAYS days isn't written up
@@ -30,7 +30,7 @@ import { getAllStocks } from "@/lib/stockCache";
 import { findEarlySignals, SIGNAL_LABELS } from "@/lib/earlySignals";
 import type { EarlySignal, SignalId } from "@/lib/earlySignals";
 import { sendTelegram, escapeHtml as esc } from "@/lib/telegram";
-import { holdingsReport } from "@/lib/holdings";
+import { holdingsReport, lastBriefDate, markBriefSent } from "@/lib/holdings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -221,6 +221,8 @@ export async function GET() {
 }
 
 let sending = false;
+/** A paid write-up that Telegram didn't accept: resent as is, never paid for twice. */
+let unsent: { date: string; text: string; sent: EarlySignal[]; watched: EarlySignal[] } | null = null;
 
 export async function POST(req: NextRequest) {
   const test = req.nextUrl.searchParams.get("test") === "1";
@@ -238,41 +240,57 @@ export async function POST(req: NextRequest) {
   }
   if (sending) return NextResponse.json({ skipped: "in_progress" }, { status: 409 });
 
-  const rows = getAllStocks();
-  if (rows.length < 100) return NextResponse.json({ error: "no_scan_data", scannedStocks: rows.length }, { status: 409 });
-  const signals = findEarlySignals(rows);
-  // No signals at all still sends the free quiet note (it carries the portfolio check).
-
-  const { fresh, watching } = partition(signals, today);
-  // The owner's holdings (managed via the bot) — rules only, free.
-  const portfolio = await holdingsReport(rows).catch(() => null);
-
+  // Held for the whole request, so parallel triggers can't double-send. The day
+  // is marked as sent only after Telegram accepts the message: any failure
+  // leaves it open for the next try.
   sending = true;
   try {
-    // Claim the slot before the paid call so parallel triggers can't double-send.
-    if (test) s.tests.count += 1; else s.lastSent = today;
-    save();
+    if (!test && (await lastBriefDate()) === today) {
+      s.lastSent = today; save();
+      return NextResponse.json({ skipped: "already_sent_today" });
+    }
+    const delivered = async (sent: EarlySignal[], watched: EarlySignal[]) => {
+      if (!test) { s.lastSent = today; save(); await markBriefSent(today); }
+      remember(sent, watched, today);
+    };
+
+    if (!test && unsent?.date === today) {
+      if (!(await sendTelegram(unsent.text))) return NextResponse.json({ error: "telegram_failed" }, { status: 502 });
+      const { sent, watched } = unsent;
+      unsent = null;
+      await delivered(sent, watched);
+      return NextResponse.json({ sent: true, test, ai: false, resent: true });
+    }
+
+    const rows = getAllStocks();
+    if (rows.length < 100) return NextResponse.json({ error: "no_scan_data", scannedStocks: rows.length }, { status: 409 });
+    // No signals at all still sends the free quiet note (it carries the portfolio check).
+    const { fresh, watching } = partition(findEarlySignals(rows), today);
+    const watched = watching.map((w) => w.sig);
+    // The owner's holdings (managed via the bot) — rules only, free.
+    const portfolio = await holdingsReport(rows).catch(() => null);
+    if (test) { s.tests.count += 1; save(); }
 
     // Nothing new: send the free "no change" note, skip the AI entirely.
     if (!fresh.length) {
-      const ok = await sendTelegram(quietMessage(watching, test, portfolio));
-      if (!ok) { if (!test) { s.lastSent = ""; save(); } return NextResponse.json({ error: "telegram_failed" }, { status: 502 }); }
-      remember([], watching.map((w) => w.sig), today);
+      if (!(await sendTelegram(quietMessage(watching, test, portfolio)))) {
+        return NextResponse.json({ error: "telegram_failed" }, { status: 502 });
+      }
+      await delivered([], watched);
       return NextResponse.json({ sent: true, test, ai: false, newIdeas: 0, watching: watching.length });
     }
 
     const result = await compose(fresh, watching, test, portfolio);
-    if ("error" in result) {
-      if (!test) { s.lastSent = ""; save(); } // let the next scheduled run retry
-      return NextResponse.json(result, { status: 502 });
-    }
-    const ok = await sendTelegram(result.text);
-    if (!ok) {
-      if (!test) { s.lastSent = ""; save(); }
+    if ("error" in result) return NextResponse.json(result, { status: 502 });
+    if (!(await sendTelegram(result.text))) {
+      if (!test) unsent = { date: today, text: result.text, sent: result.sent, watched };
       return NextResponse.json({ error: "telegram_failed" }, { status: 502 });
     }
-    remember(result.sent, watching.map((w) => w.sig), today);
+    await delivered(result.sent, watched);
     return NextResponse.json({ sent: true, test, ai: true, newIdeas: result.sent.length, watching: watching.length });
+  } catch (error) {
+    console.error("[daily-brief] failed:", error);
+    return NextResponse.json({ error: "failed" }, { status: 500 });
   } finally {
     sending = false;
   }
