@@ -528,6 +528,9 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 .search-note { margin-top: -12px; font-size: 13px; color: var(--ink); }
 .site-footer { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.08); font-size: 12.5px; color: var(--muted); }
 .drawer-listing { font-size: 12px; color: var(--faint); margin-top: 2px; }
+/* Padding widens the tap area; the margin cancels it so the text stays put. */
+.drawer-in { display: inline-block; padding: 8px; margin: -8px -8px -8px -4px; color: var(--muted); vertical-align: -2px; border-radius: 8px; transition: color .2s; }
+.drawer-in:hover { color: var(--ink); }
 .drawer-ceo { font-size: 12.5px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
 .drawer-ceo a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(255,255,255,.3); text-underline-offset: 3px; }
 .drawer-ceo a:hover { text-decoration-color: currentColor; }
