@@ -20,6 +20,7 @@ import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
 import { EarningsWeek }    from "@/components/crystal/EarningsWeek";
 import { AiPortfolio }     from "@/components/crystal/AiPortfolio";
+import { TrackRecord }     from "@/components/crystal/TrackRecord";
 import { DataAsOf, Footer, Methodology } from "@/components/crystal/Methodology";
 
 const WATCHLIST_KEY = "stockagent-watchlist-v1";
@@ -404,6 +405,7 @@ export default function DashboardPage() {
             <p className="empty-hint">Click <strong>Run Scan</strong> to scan {COMPANY_COUNT} companies</p>
           </div>
         )}
+        <TrackRecord />
         <Footer onMethod={() => setShowMethod(true)} />
       </main>
 
