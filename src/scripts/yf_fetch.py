@@ -24,7 +24,15 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import requests
-import yfinance as yf
+
+
+class _LazyYf:
+    """Import yfinance (and pandas) on first use: ~90MB that candles don't need."""
+    def __getattr__(self, name):
+        import yfinance
+        return getattr(yfinance, name)
+
+yf = _LazyYf()
 
 FMP_KEY = os.environ.get("FMP_API_KEY", "")
 
@@ -1043,6 +1051,15 @@ def fetch_news(symbol: str) -> list:
 # ── enrich (yfinance deep-dive for single stock detail page) ──────────────────
 
 def fetch_enrich(symbol: str) -> dict:
+    # News comes from a separate Yahoo call; fetch it alongside, in this process.
+    with ThreadPoolExecutor(max_workers=1) as ex:
+        news = ex.submit(fetch_news, symbol)
+        out = _enrich_detail(symbol)
+        out["news"] = news.result()
+    return out
+
+
+def _enrich_detail(symbol: str) -> dict:
     out = {}
     try:
         ticker = yf.Ticker(symbol)

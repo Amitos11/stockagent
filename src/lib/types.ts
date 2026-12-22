@@ -166,9 +166,7 @@ export function parseWeights(get: (k: string) => string | null): ScanWeights {
 }
 
 export interface ScanResult {
-  allRows: StockRow[];
   valid: StockRow[];
-  top10: StockRow[];
   scannedAt: string;
   weights: ScanWeights;
 }
