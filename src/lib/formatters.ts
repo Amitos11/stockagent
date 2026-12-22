@@ -1,22 +1,20 @@
-/**
- * Price with the right currency symbol. TASE quotes come in agorot (ILA), so
- * they're converted to shekels: 7425 ILA -> "₪74.25".
- */
 export function currencySymbol(currency: string): string {
   if (currency === "USD") return "$";
-  if (currency === "ILS" || currency === "ILA") return "₪";
+  if (currency === "ILS") return "₪";
   if (currency === "EUR") return "€";
   if (currency === "GBP") return "£";
   return currency ? `${currency} ` : "$";
 }
 
+/**
+ * Price with the right currency symbol. TASE prices are already in shekels
+ * (yf_fetch.py converts Yahoo's agorot).
+ */
 export function fmtPrice(price?: number | null, symbol = "", currency = ""): string {
   if (price == null) return "—";
-  let c = currency || (symbol.endsWith(".TA") ? "ILA" : "USD");
-  let p = price;
-  if (c === "ILA") { p = price / 100; c = "ILS"; }
-  const digits = p >= 1000 ? 0 : 2;
-  return `${currencySymbol(c)}${p.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  const c = currency || (symbol.endsWith(".TA") ? "ILS" : "USD");
+  const digits = price >= 1000 ? 0 : 2;
+  return `${currencySymbol(c)}${price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 export function fmtPct(val?: number | null): string {

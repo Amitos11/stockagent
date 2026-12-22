@@ -6,12 +6,6 @@ import { SECTOR_COLORS } from "@/lib/signals";
 import { fmtPrice } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange } from "./primitives";
 
-function fmtPriceLocal(v?: number | null, symbol = "") {
-  if (v == null) return "—";
-  const sym = symbol.includes(".TA") ? "₪" : "$";
-  return sym + (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v.toFixed(2));
-}
-
 interface Props {
   rows: StockRow[];
   onSelect: (r: StockRow) => void;
@@ -75,7 +69,7 @@ export function SectorBreakdown({ rows, onSelect }: Props) {
                       <span className="sector-stock-name">{r.name}</span>
                     </span>
                     <ScorePill score={r.score ?? 0} />
-                    <span className="sector-stock-price num">{fmtPriceLocal(r.price, r.symbol)}</span>
+                    <span className="sector-stock-price num">{fmtPrice(r.price, r.symbol, r.currency)}</span>
                     <DayChange value={r.dayChange} />
                   </button>
                 ))}

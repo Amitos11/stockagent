@@ -72,8 +72,13 @@ function load(): Portfolio | null {
       if (seed && seed.month === thisMonth()) p = seed;
     } catch { /* ignore */ }
   }
+  if (p) p.picks = p.picks.map(toShekels);
   g.__aiPortfolio = p;
   return p;
+}
+/** Portfolios saved before prices were normalised recorded TASE entries in agorot. */
+function toShekels(k: PortfolioPick): PortfolioPick {
+  return k.currency === "ILA" ? { ...k, entryPrice: k.entryPrice != null ? k.entryPrice / 100 : null, currency: "ILS" } : k;
 }
 function persist(p: Portfolio) {
   g.__aiPortfolio = p;
@@ -157,7 +162,7 @@ async function build(): Promise<Portfolio | { error: string }> {
         symbol: p.symbol, name: row.name ?? p.symbol, sector: row.sector ?? "Other",
         weight: Math.round((p.weight / total) * 1000) / 10,
         reason: p.reason,
-        entryPrice: row.price ?? null, currency: row.currency ?? (p.symbol.endsWith(".TA") ? "ILA" : "USD"),
+        entryPrice: row.price ?? null, currency: row.currency ?? (p.symbol.endsWith(".TA") ? "ILS" : "USD"),
       };
     });
 

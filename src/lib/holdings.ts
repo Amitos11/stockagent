@@ -177,11 +177,11 @@ export function parseCommand(text: string): Command {
   return { kind: "buy", symbol, qty: nums[0], price: nums[1] ?? null };
 }
 
-/** TASE prices: the owner types shekels; Yahoo quotes agorot. Pick the unit
- *  that's closer to today's price, and store shekels. */
+/** TASE prices are stored in shekels, but the owner may paste agorot. Pick the
+ *  unit that's closer to today's price (which is in shekels). */
 function normalisePrice(symbol: string, price: number | null, row?: StockRow | null): number | null {
   if (price == null || !symbol.endsWith(".TA") || !row?.price) return price;
-  const ila = row.price, ils = row.price / 100;
+  const ils = row.price, ila = row.price * 100;
   return Math.abs(price - ila) < Math.abs(price - ils) ? price / 100 : price;
 }
 
@@ -273,7 +273,9 @@ async function usdIls(): Promise<number | null> {
 
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 
-/** Index level and daily change from Yahoo (for index-tracking funds). */
+/** Raw Yahoo level and daily change. Shares on TASE come in agorot here; index
+ *  levels are plain points and must stay unscaled (each fund's stored `k`
+ *  is relative to them). */
 async function indexQuote(symbol: string): Promise<{ price: number; day: number | null } | null> {
   try {
     const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
@@ -332,7 +334,7 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
       for (const al of alerts) lines.push(`   ⚠️ ${esc(al)}`);
       continue;
     }
-    const now = x.symbol.endsWith(".TA") ? r.price / 100 : r.price;
+    const now = r.price;
     const pl = x.avg ? now / x.avg - 1 : null;
     const score = computeWeightedScore(r, DEFAULT_WEIGHTS);
     if (rate) values.push({ symbol: x.symbol, sector: r.sector ?? "Other", ils: x.qty * (x.symbol.endsWith(".TA") ? now : now * rate) });
