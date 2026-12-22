@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { StockRow, EarningsHistory, ScanWeights } from "@/lib/types";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { WatchStar, SectorChip, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing, TableScroll } from "./primitives";
+import { WatchStar, SectorChip, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing, TableScroll, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
 
 /** Beat / missed last quarter's EPS estimate. undefined = not loaded yet. */
 function EarningsMark({ e }: { e?: EarningsHistory }) {
@@ -181,8 +181,8 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
                   <HealthDot stock={r} />
                 </span>
               </td>
-              <td className="num-col"><DimPill value={r.qualityOutlook} title="Future outlook" /></td>
-              <td className="num-col"><DimPill value={r.qualitySentiment} title="Market sentiment" /></td>
+              <td className="num-col"><DimPill value={r.qualityOutlook} title="Future outlook" missing={NO_OUTLOOK} /></td>
+              <td className="num-col"><DimPill value={r.qualitySentiment} title="Market sentiment" missing={NO_SENTIMENT} /></td>
               <td className="num-col"><TrendArrow /></td>
               <td className="num-col"><EarningsMark e={earningsMap?.[r.symbol]} /></td>
               <td className="num-col num">{fmtPrice(r.price, r.symbol, r.currency)}</td>

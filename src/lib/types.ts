@@ -64,9 +64,11 @@ export interface StockRow {
   qualityGrowth?: number;
   qualityProfitability?: number;
   qualityValuation?: number;
-  // null/undefined = no data (pillar is skipped, not scored as 0)
+  // null/undefined = no data: the pillar is scored as neutral (50)
   qualityOutlook?: number | null;
   qualitySentiment?: number | null;
+  outlookMissing?: boolean;
+  sentimentMissing?: boolean;
   scoreOutlook?: number;
   scoreSentiment?: number;
   // Financial-health multiplier (0.70–1.0) applied to the composite score.
