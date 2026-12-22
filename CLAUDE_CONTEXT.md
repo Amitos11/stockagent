@@ -95,5 +95,8 @@ OpenAI credit is small: keep caps on every paid call.
 
 ## Schedule
 
-`.github/workflows/daily-brief.yml` refreshes the scan and sends the brief on weekdays.
-GitHub often starts scheduled runs hours late.
+`src/lib/scheduler.ts`, started by `src/instrumentation.ts` on Render only, sends the
+brief at 09:00 Israel time on weekdays: a failed try repeats every 10 minutes, up to
+4 tries, until 12:00. The day is marked as sent only after Telegram accepts the
+message, and the date is also written on the pinned holdings message so a redeploy
+can't send twice. `.github/workflows/daily-brief.yml` is for manual tests.

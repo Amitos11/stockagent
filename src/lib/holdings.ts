@@ -34,7 +34,11 @@ export const FUND_INDEX: Record<string, { index: string; label: string; exact: b
   TA125:   { index: "^TA125.TA", label: "קרן מחקה ת״א 125",       exact: true },
   DEFENSE: { index: "207.TA",    label: "קרן סל ת״א ביטחוניות",    exact: false },
 };
-interface Store { holdings: Holding[]; pinnedId: number | null; loaded: boolean }
+interface Store {
+  holdings: Holding[]; pinnedId: number | null; loaded: boolean;
+  /** Israel date of the last morning brief — kept here so a redeploy can't cause a second one. */
+  lastBrief?: string;
+}
 
 const FILE = dataPath(".holdings.json");
 const g = globalThis as unknown as { __holdings?: Store };
@@ -42,15 +46,18 @@ const UNIVERSE = new Set<string>(ALL_TICKERS as readonly string[]);
 
 // ── pinned-message format ─────────────────────────────────────────────────────
 const HEADER = "📌 התיק שלי";
-function render(h: Holding[]): string {
+const BRIEF_MARK = "🕘 תקציר אחרון:";
+function render(h: Holding[], lastBrief?: string): string {
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()).split("-");
   const lines = [`${HEADER} · עודכן ${d}.${m}.${y}`];
   if (!h.length) lines.push("(ריק — שלח למשל: קניתי 10 NVDA ב-145)");
   for (const x of h) {
     lines.push(`• ${x.symbol} · ${x.qty} @ ${x.avg ?? "?"}${x.track && x.k ? ` ~ ${x.track}×${x.k.toPrecision(6)}` : ""}`);
   }
+  if (lastBrief) lines.push(`${BRIEF_MARK} ${lastBrief}`);
   return lines.join("\n");
 }
+const parseBriefDate = (text: string) => text.match(new RegExp(`${BRIEF_MARK} (\\d{4}-\\d{2}-\\d{2})`))?.[1];
 function parsePinned(text: string): Holding[] | null {
   if (!text.startsWith(HEADER)) return null;
   const out: Holding[] = [];
@@ -70,8 +77,8 @@ export async function loadHoldings(): Promise<Holding[]> {
   if (s.loaded) return s.holdings;
   try {
     if (existsSync(FILE)) {
-      const f = JSON.parse(readFileSync(FILE, "utf-8")) as { holdings: Holding[]; pinnedId: number | null };
-      s.holdings = f.holdings; s.pinnedId = f.pinnedId; s.loaded = true;
+      const f = JSON.parse(readFileSync(FILE, "utf-8")) as Omit<Store, "loaded">;
+      s.holdings = f.holdings; s.pinnedId = f.pinnedId; s.lastBrief = f.lastBrief; s.loaded = true;
       return s.holdings;
     }
   } catch { /* fall through to Telegram */ }
@@ -79,9 +86,10 @@ export async function loadHoldings(): Promise<Holding[]> {
   const chat = await tg<{ pinned_message?: { message_id: number; text?: string; from?: { is_bot?: boolean } } }>(
     "getChat", { chat_id: process.env.TELEGRAM_CHAT_ID },
   );
-  const pin = chat?.pinned_message;
+  if (!chat) return s.holdings; // Telegram unreachable: try again next time, don't settle on "empty"
+  const pin = chat.pinned_message;
   const parsed = pin?.from?.is_bot && pin.text ? parsePinned(pin.text) : null;
-  if (parsed) { s.holdings = parsed; s.pinnedId = pin!.message_id; }
+  if (parsed) { s.holdings = parsed; s.pinnedId = pin!.message_id; s.lastBrief = parseBriefDate(pin!.text!); }
   s.loaded = true;
   return s.holdings;
 }
@@ -89,7 +97,7 @@ export async function loadHoldings(): Promise<Holding[]> {
 async function saveHoldings(h: Holding[]): Promise<void> {
   const s = (g.__holdings ??= { holdings: [], pinnedId: null, loaded: true });
   s.holdings = h;
-  const text = render(h);
+  const text = render(h, s.lastBrief);
   const chatId = process.env.TELEGRAM_CHAT_ID;
   let edited = false;
   if (s.pinnedId) edited = !!(await tg("editMessageText", { chat_id: chatId, message_id: s.pinnedId, text }));
@@ -100,7 +108,31 @@ async function saveHoldings(h: Holding[]): Promise<void> {
       await tg("pinChatMessage", { chat_id: chatId, message_id: msg.message_id, disable_notification: true });
     }
   }
-  try { writeFileSync(FILE, JSON.stringify({ holdings: s.holdings, pinnedId: s.pinnedId }), "utf-8"); } catch { /* ignore */ }
+  saveFile(s);
+}
+
+function saveFile(s: Store) {
+  try {
+    writeFileSync(FILE, JSON.stringify({ holdings: s.holdings, pinnedId: s.pinnedId, lastBrief: s.lastBrief }), "utf-8");
+  } catch { /* ignore */ }
+}
+
+/** Israel date of the last brief, recovered from the pinned message after a redeploy. */
+export async function lastBriefDate(): Promise<string | undefined> {
+  await loadHoldings();
+  return g.__holdings?.lastBrief;
+}
+
+/** Note today's brief on the pinned message (silent edit; skipped when nothing is pinned). */
+export async function markBriefSent(date: string): Promise<void> {
+  await loadHoldings();
+  const s = g.__holdings!;
+  if (!s.loaded) return;
+  s.lastBrief = date;
+  if (s.pinnedId) {
+    await tg("editMessageText", { chat_id: process.env.TELEGRAM_CHAT_ID, message_id: s.pinnedId, text: render(s.holdings, date) });
+  }
+  saveFile(s);
 }
 
 // ── understanding the owner's messages (rules, no AI, free) ──────────────────

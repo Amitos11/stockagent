@@ -22,22 +22,37 @@ function chunks(text: string, max = 3900): string[] {
   return out;
 }
 
+const SEND_ATTEMPTS = 3;
+
+/** One message, retried on network errors, rate limits and Telegram outages. */
+async function sendPart(text: string): Promise<boolean> {
+  for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: process.env.TELEGRAM_CHAT_ID, text,
+          parse_mode: "HTML", disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (r.ok) return true;
+      console.error("[telegram]", r.status, (await r.text()).slice(0, 200));
+      if (r.status !== 429 && r.status < 500) return false; // our mistake: retrying won't help
+    } catch (e) {
+      // Log only the error itself: the URL holds the bot token.
+      console.error(`[telegram] send attempt ${attempt} failed:`, e instanceof Error ? e.message : "unknown");
+    }
+    if (attempt < SEND_ATTEMPTS) await new Promise((res) => setTimeout(res, attempt * 2000));
+  }
+  return false;
+}
+
+/** Never throws: false means at least one part didn't go out. */
 export async function sendTelegram(text: string): Promise<boolean> {
   if (!telegramConfigured()) return false;
-  for (const part of chunks(text)) {
-    const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: process.env.TELEGRAM_CHAT_ID, text: part,
-        parse_mode: "HTML", disable_web_page_preview: true,
-      }),
-    });
-    if (!r.ok) {
-      console.error("[telegram]", r.status, (await r.text()).slice(0, 200));
-      return false;
-    }
-  }
+  for (const part of chunks(text)) if (!(await sendPart(part))) return false;
   return true;
 }
 
