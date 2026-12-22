@@ -85,7 +85,11 @@ export interface StockRow {
   isValuePlay?: boolean;
   rank?: number;
   error?: string;
+  errorCode?: LookupError;
 }
+
+/** Why a single-stock lookup failed. */
+export type LookupError = "unknown_symbol" | "rate_limited" | "upstream";
 
 export interface NewsItem {
   title: string;

@@ -497,7 +497,7 @@ def _momentum(price, closes: list, high52) -> dict:
 OUTLOOK_CACHE_FILE = os.path.join(os.environ.get("DATA_DIR") or _PROJECT_ROOT, ".outlook-cache.json")
 OUTLOOK_TTL_OK     = 24 * 3600
 OUTLOOK_TTL_FAIL   = 6 * 3600
-OUTLOOK_CACHE_VERSION = 2   # bump when _outlook_fetch gains fields
+OUTLOOK_CACHE_VERSION = 3   # bump when _outlook_fetch gains fields
 _outlook_cache: dict = {}
 _outlook_lock = threading.Lock()
 _outlook_loaded = False
@@ -542,7 +542,7 @@ def _outlook_fetch(symbol: str):
             _yfdata = YfData()
         j = _yfdata.get_raw_json(
             f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}",
-            params={"modules": "earningsTrend,financialData,recommendationTrend,defaultKeyStatistics"},
+            params={"modules": "earningsTrend,financialData,recommendationTrend,defaultKeyStatistics,price,summaryDetail"},
             timeout=8,
         )
     except Exception:
@@ -579,6 +579,14 @@ def _outlook_fetch(symbol: str):
         if eps is not None:
             out["fwdEps"] = eps
             out["fwdEpsCurrency"] = fd.get("financialCurrency")
+    # Yahoo's own market cap and P/E, kept per share so they follow the live price.
+    pr = r.get("price") or {}
+    px, cap = _qs_raw(pr, "regularMarketPrice"), _qs_raw(pr, "marketCap")
+    if px and cap:
+        out["impliedShares"] = cap / (px / 100 if pr.get("currency") == "ILA" else px)
+    ype = _qs_raw(r.get("summaryDetail"), "trailingPE")
+    if px and ype and ype > 0:
+        out["epsFromPe"] = px / ype
     rt = (r.get("recommendationTrend") or {}).get("trend") or []
     if rt:
         t0 = rt[0] or {}
@@ -608,6 +616,32 @@ def _outlook_get(symbol: str):
     return data
 
 
+_INTERNAL_KEYS = ("fwdEps", "fwdEpsCurrency", "impliedShares", "epsFromPe")
+
+
+def _fix_share_count(row: dict, data: dict) -> None:
+    """The reported share count can be the wrong one for the quoted price: an ADR
+    stands for several shares (TSM 5, BABA 8), some companies have more than one
+    share class, and a merger changes the count at once. When our market cap is
+    more than 15% away from Yahoo's, use Yahoo's count for it and for the P/E."""
+    price, mc, shares = row.get("price"), row.get("marketCap"), data.get("impliedShares")
+    if not (price and mc and shares):
+        return
+    cap = (price / 100 if row.get("currency") == "ILA" else price) * shares
+    if 0.85 <= mc / cap <= 1.18:
+        return
+    row["marketCap"] = cap
+    row["marketCapDisplay"] = fmt_mc(cap, row.get("symbol") or "")
+    pe = row.get("peRatio")
+    if pe:
+        pe = pe * cap / mc
+        eps = data.get("epsFromPe")
+        # After a merger the profit is still the old company's; Yahoo adjusts for it.
+        if eps and 1 / 3 < (price / eps) / pe < 3:
+            pe = price / eps
+        row["peRatio"] = pe if pe <= 2000 else None
+
+
 def _merge_outlook(row: dict) -> dict:
     sym = row.get("symbol")
     if not sym:
@@ -616,8 +650,9 @@ def _merge_outlook(row: dict) -> dict:
         hit = _outlook_cache.get(sym)
     data = (hit or {}).get("data") or {}
     for k, v in data.items():
-        if v is not None and k not in ("fwdEps", "fwdEpsCurrency"):
+        if v is not None and k not in _INTERNAL_KEYS:
             row[k] = v
+    _fix_share_count(row, data)
     eps = data.get("fwdEps")
     if row.get("forwardPE") is None and eps and eps > 0 and row.get("price"):
         try:
@@ -809,6 +844,8 @@ def _fetch_stock_inner(symbol: str) -> dict:
     ts = _yf_timeseries_fetch(symbol)
     if not ts.get("error") and _has_scoring_data(ts):
         return ts
+    if _is_dead(ts):  # the slow fallbacks never find these
+        return {"symbol": symbol, "error": "unknown symbol", "errorCode": "unknown_symbol"}
     row = ts if not ts.get("error") else None
     deep = _yf_fetch(symbol)
     if not deep.get("error"):
@@ -819,7 +856,8 @@ def _fetch_stock_inner(symbol: str) -> dict:
         price = _nasdaq_price(symbol)
         if price:
             return {"symbol": symbol, **price}
-    return deep
+    limited = any("429" in str(e) or "Too Many" in str(e) for e in (ts.get("error"), deep.get("error")))
+    return {**deep, "errorCode": "rate_limited" if limited else "upstream"}
 
 
 _PRICE_FIELDS = ("price", "fiftyTwoWeekHigh", "fiftyTwoWeekLow",
@@ -1093,6 +1131,7 @@ def _enrich_detail(symbol: str) -> dict:
             if attempt < 2:
                 time.sleep(0.4)
                 ticker = yf.Ticker(symbol)
+        out["sector"], out["industry"] = info.get("sector") or "", info.get("industry") or ""
         officers = info.get("companyOfficers") or []
         ceo = cfo = None
         for o in officers:

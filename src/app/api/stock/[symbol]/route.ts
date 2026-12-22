@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { fetchStock, fetchFullEnrich } from "@/lib/fetcher";
 import { applyScores, generateInsight, isValuePlay } from "@/lib/scoring";
 import { getStock, putStock } from "@/lib/stockCache";
-import { getSector } from "@/lib/tickers";
-import type { ScanWeights, StockRow } from "@/lib/types";
+import { getSector, SECTOR_MAP, yahooSector } from "@/lib/tickers";
+import type { LookupError, ScanWeights, StockRow } from "@/lib/types";
 import { parseWeights } from "@/lib/types";
+
+const ERROR_STATUS: Record<LookupError, number> = { unknown_symbol: 404, rate_limited: 429, upstream: 502 };
 
 // A row counts as "fully enriched" only when it actually carries detail data.
 // An empty `quarterly: {}` is truthy but useless, and Yahoo intermittently
@@ -44,7 +46,8 @@ export async function GET(
   const sym = symbol.toUpperCase();
 
   // Cache hit with real enriched detail — return immediately.
-  const cached = getStock(sym);
+  const hit = getStock(sym);
+  const cached = hit?.error ? null : hit;
   if (cached && !cached.sector) cached.sector = getSector(sym);
   if (cached && isEnriched(cached)) return NextResponse.json(cached);
 
@@ -75,19 +78,24 @@ export async function GET(
     return NextResponse.json(merged);
   }
 
-  // Cache miss — fetch from yfinance (2 Python calls)
-  const [row, enrich] = await Promise.all([
-    fetchStock(sym),
-    fetchFullEnrich(sym),
-  ]);
+  // Cache miss. Numbers first: a mistyped symbol fails fast, without the slow
+  // detail call. Both are Python processes that would mostly queue anyway.
+  const row = await fetchStock(sym);
+  if (row.error) {
+    const code = row.errorCode ?? "upstream";
+    return NextResponse.json({ symbol: sym, error: row.error, errorCode: code }, { status: ERROR_STATUS[code] });
+  }
+  const enrich = await fetchFullEnrich(sym);
 
-  if (row.error) return NextResponse.json(row);
 
   // yfinance often returns an empty sector for on-demand lookups (same gap
   // the scan route backfills). Without this, an analyzed ticker outside the
   // scanned universe (e.g. typed into "Analyze any ticker") shows a blank
   // sector chip instead of a real one.
-  if (!row.sector) row.sector = getSector(sym);
+  if (SECTOR_MAP[sym] || !row.sector) {
+    row.sector = SECTOR_MAP[sym] ?? yahooSector(enrich.sector, enrich.industry) ?? getSector(sym);
+  } else row.sector = yahooSector(row.sector, row.industry) ?? row.sector;
+  if (!row.industry) row.industry = enrich.industry;
 
   let scored = applyScores(row, weights);
   scored.insight      = generateInsight(scored);
