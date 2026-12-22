@@ -18,6 +18,7 @@ import { ResultsTable }    from "@/components/crystal/ResultsTable";
 import { SectorBreakdown } from "@/components/crystal/SectorBreakdown";
 import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
+import { EarningsWeek }    from "@/components/crystal/EarningsWeek";
 import { AiPortfolio }     from "@/components/crystal/AiPortfolio";
 import { DataAsOf, Footer, Methodology } from "@/components/crystal/Methodology";
 
@@ -368,6 +369,7 @@ export default function DashboardPage() {
         {liveRows.length > 0 || scanning ? (
           <>
             <MetricCards rows={liveRows} scanning={scanning} tilt />
+            {scannedAt && !scanning ? <EarningsWeek rows={liveRows} onSelect={setSelectedStock} /> : null}
             <Tabs tab={activeTab} setTab={setActiveTab} counts={tabCounts} />
             <DataAsOf scannedAt={scannedAt} scanning={scanning} onMethod={() => setShowMethod(true)} />
             {query && (activeTab === "top10" || activeTab === "value" || activeTab === "watchlist") ? (

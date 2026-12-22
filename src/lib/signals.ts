@@ -1,3 +1,4 @@
+import { fmtNextEarnings } from "./formatters";
 import type { StockRow } from "./types";
 
 // Keys match the SectorKey values produced by getSector() in tickers.ts.
@@ -199,7 +200,7 @@ export function aiInsightTemplate(s: StockRow): string {
   const deStr =
     de != null ? (de < 50 ? "a conservative balance sheet" : "elevated leverage worth monitoring") : "balance sheet data limited";
 
-  return `${name}: ${revPart}; ${omPart}; and ${pePart}. Debt-to-equity of ${de?.toFixed(0) ?? "N/A"}% indicates ${deStr}. Next earnings ${s.nextEarnings ?? "TBD"}.`;
+  return `${name}: ${revPart}; ${omPart}; and ${pePart}. Debt-to-equity of ${de?.toFixed(0) ?? "N/A"}% indicates ${deStr}. Next earnings: ${fmtNextEarnings(s) ?? "no date yet"}.`;
 }
 
 /** Tier for the 0–100 outlook / sentiment pillars (null = no data). */

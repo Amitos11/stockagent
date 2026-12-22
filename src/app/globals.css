@@ -539,3 +539,16 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 .method-pillars li { padding: 9px 0; border-top: 1px solid rgba(255,255,255,.07); }
 .method-pillar-head { display: flex; justify-content: space-between; gap: 12px; }
 .method-legal { margin-top: 18px; color: var(--ink); }
+
+/* ---------- earnings dates ---------- */
+.next-earn { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.next-earn b { color: var(--ink); font-weight: 600; }
+.earn-week-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.earn-week-title .num { margin-left: 6px; color: var(--muted); font-weight: 500; }
+.earn-week-list { display: flex; gap: 10px; margin-top: 10px; padding-bottom: 8px; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+.earn-week-list li { flex: none; }
+.earn-card { display: flex; align-items: center; gap: 11px; padding: 10px 13px; border-radius: 13px; background: var(--glass-bg); border: 1px solid var(--glass-brd); text-align: left; transition: border-color .2s; }
+.earn-card:hover { border-color: rgba(129,140,248,.4); }
+.earn-card-text { display: flex; flex-direction: column; gap: 2px; }
+.earn-card-when { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.earn-week-note { margin-top: 8px; font-size: 12.5px; color: var(--muted); }

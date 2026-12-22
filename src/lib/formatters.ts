@@ -23,6 +23,20 @@ export function fmtPct(val?: number | null): string {
   return `${sign}${(val * 100).toFixed(1)}%`;
 }
 
+/** "24 Feb 2027" from "2027-02-24", without a timezone shift. */
+export function fmtDay(iso: string, year = true): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC",
+  });
+}
+
+/** Next report date in words, or null when Yahoo has none. */
+export function fmtNextEarnings(r: { nextEarnings?: string; nextEarningsTime?: string; nextEarningsConfirmed?: boolean }): string | null {
+  if (!r.nextEarnings) return null;
+  const when = r.nextEarningsTime === "before" ? ", before open" : r.nextEarningsTime === "after" ? ", after close" : "";
+  return `${fmtDay(r.nextEarnings)}${when}${r.nextEarningsConfirmed ? "" : " (estimated)"}`;
+}
+
 export function fmtNum(val?: number | null, decimals = 0): string {
   if (val == null) return "—";
   return val.toFixed(decimals);

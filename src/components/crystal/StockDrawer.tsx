@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
 import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
-import { fmtPrice, fmtPct } from "@/lib/formatters";
+import { fmtPrice, fmtPct, fmtNextEarnings } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
 import { otherListing } from "@/lib/tickers";
 import { WhatsNext } from "./WhatsNext";
@@ -511,10 +511,12 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
             </div>
             <div className="range-ends num">
               <span>{fmtPrice(stock.fiftyTwoWeekLow, stock.symbol, stock.currency)}</span>
-              <span>Next earnings · {stock.nextEarnings ?? "TBD"}</span>
               <span>{fmtPrice(stock.fiftyTwoWeekHigh, stock.symbol, stock.currency)}</span>
             </div>
           </div>
+          <p className="next-earn">
+            Next earnings <b>{fmtNextEarnings(stock) ?? "no date yet"}</b>
+          </p>
         </section>
 
         {(() => {
