@@ -27,6 +27,8 @@ export interface StockRow {
   grossProfits?: number;
   ebitda?: number;
   netIncomeTTM?: number;
+  /** One-off gains inside netIncomeTTM; peRatio leaves them out. */
+  oneOffGains?: number | null;
   opIncomeTTM?: number;
   // Analyst targets
   targetMeanPrice?: number;

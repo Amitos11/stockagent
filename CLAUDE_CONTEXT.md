@@ -70,6 +70,8 @@ command ~140MB, `candles` ~58MB. So:
 - **TASE prices leave this script in shekels** (`currency: "ILS"`). Yahoo quotes
   agorot (`ILA`). Code calling Yahoo directly (`holdings.ts`, the webhook) must
   convert shares itself and leave index levels unscaled.
+- P/E leaves out one-off gains (`_one_off_gains`): gains only, confirmed in quarterly
+  figures, not ones that return every quarter. ROE, margins and growth still include them.
 - Share counts: ADRs, dual-class companies and mergers make price × reported shares
   wrong. `_fix_share_count` switches to Yahoo's count when we're over 15% apart.
 - `/api/stock` errors carry `errorCode`: `unknown_symbol` (404), `rate_limited` (429), `upstream` (502).

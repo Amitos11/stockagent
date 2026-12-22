@@ -32,7 +32,7 @@ interface State { scans: RawScan[]; running: Running | null; loaded: boolean }
 const SCRIPT = join(process.cwd(), "src", "scripts", "yf_fetch.py");
 const CACHE_FILE = dataPath(".scan-cache.json");
 // Bump when the shape or units of cached rows change; older files are ignored.
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 const CACHE_TTL_MS = 120 * 60 * 1000;
 const MAX_CACHED_SCANS = 2;
 
