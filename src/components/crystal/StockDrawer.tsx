@@ -4,7 +4,8 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
 import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo } from "./primitives";
+import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
+import { otherListing } from "@/lib/tickers";
 import { WhatsNext } from "./WhatsNext";
 
 function fmtPE(v?: number | null) { return v && v > 0 ? v.toFixed(1) : "—"; }
@@ -202,8 +203,8 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
     { label: "Growth",        val: Math.round(stock.qualityGrowth ?? 0),        w: weights.growth,       color: "#22d3ee" },
     { label: "Profitability", val: Math.round(stock.qualityProfitability ?? 0), w: weights.profitability, color: "#a78bfa" },
     { label: "Valuation",     val: Math.round(stock.qualityValuation ?? 0),     w: weights.valuation,    color: "#fbbf24" },
-    { label: "Future outlook",   val: stock.qualityOutlook != null ? Math.round(stock.qualityOutlook) : null,     w: weights.outlook,   color: "#f472b6" },
-    { label: "Market sentiment", val: stock.qualitySentiment != null ? Math.round(stock.qualitySentiment) : null, w: weights.sentiment, color: "#60a5fa" },
+    { label: "Future outlook",   val: stock.qualityOutlook != null ? Math.round(stock.qualityOutlook) : null,     w: weights.outlook,   color: "#f472b6", missing: NO_OUTLOOK },
+    { label: "Market sentiment", val: stock.qualitySentiment != null ? Math.round(stock.qualitySentiment) : null, w: weights.sentiment, color: "#60a5fa", missing: NO_SENTIMENT },
   ];
   return (
     <div className="pillars">
@@ -212,19 +213,21 @@ function Pillars({ stock, weights }: { stock: StockRow; weights: ScanWeights }) 
           <div className="pillar-head">
             <span>{p.label}</span>
             <span className="num" style={{ color: p.val == null ? "var(--faint)" : p.color }}>
-              {p.val ?? "no data"}<span className="pillar-w"> · w{p.w}%</span>
+              {p.val ?? "50, neutral"}<span className="pillar-w"> · w{p.w}%</span>
             </span>
           </div>
           <div className="pillar-track">
             <div
               className="pillar-fill"
               style={{
-                width: (p.val ?? 0) + "%",
+                width: (p.val ?? 50) + "%",
+                opacity: p.val == null ? 0.35 : 1,
                 background: `linear-gradient(90deg, ${p.color}55, ${p.color})`,
                 boxShadow: `0 0 10px ${p.color}66`,
               }}
             />
           </div>
+          {p.val == null ? <p className="pillar-note">{p.missing}</p> : null}
         </div>
       ))}
     </div>
@@ -248,6 +251,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   const [detail, setDetail] = useState<StockRow>(stock);
   // Candles power both the chart and the real 8-week price trend.
   const [candles, setCandles] = useState<CandleData[]>([]);
+  const [detailLoaded, setDetailLoaded] = useState(false);
 
   useEffect(() => {
     requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true)));
@@ -258,11 +262,14 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
 
   useEffect(() => {
     setDetail(stock);
+    setDetailLoaded(false);
     let cancelled = false;
     fetch(`/api/stock/${stock.symbol}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: StockRow | null) => {
-        if (!cancelled && d && !d.error) setDetail((prev) => ({ ...prev, ...d }));
+        if (cancelled || !d || d.error) return;
+        setDetail((prev) => ({ ...prev, ...d }));
+        setDetailLoaded(true);
       })
       .catch(() => { /* keep scan-row data */ });
     return () => { cancelled = true; };
@@ -278,6 +285,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
     return () => { cancelled = true; };
   }, [stock.symbol]);
 
+  const listing = otherListing(stock.symbol);
   const close = () => { setVisible(false); setTimeout(onClose, 280); };
 
   const range = useMemo(() => {
@@ -353,6 +361,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                 {stock.isValuePlay ? <span className="value-flag">VALUE</span> : null}
               </div>
               <p className="drawer-name">{stock.name}</p>
+              {listing ? <p className="drawer-listing">{listing}</p> : null}
             </div>
           </div>
           <div className="drawer-head-actions">
@@ -521,7 +530,14 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
             ["Analysts buy · hold · sell", hasMix ? `${nB ?? 0} · ${nH ?? 0} · ${nS ?? 0}` : "—", null],
           ];
           const hasOutlook = outlookCells.some(([, v]) => v !== "—");
-          if (!hasTarget && !hasForecast && !reco && !hasOutlook) return null;
+          if (!hasTarget && !hasForecast && !reco && !hasOutlook) {
+            return (
+              <section className="drawer-sec">
+                <h3 className="drawer-sec-title">Future outlook</h3>
+                <p className="drawer-empty">{NO_OUTLOOK}</p>
+              </section>
+            );
+          }
 
           const upside = hasTarget && price ? ((a!.targetMean! - price) / price) * 100 : null;
           const gp = (g?: number | null) =>
@@ -606,6 +622,14 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
           </div>
         </section>
 
+        {detailLoaded && !detail.news?.length ? (
+          <section className="drawer-sec">
+            <h3 className="drawer-sec-title">News</h3>
+            <p className="drawer-empty">
+              {stock.symbol.endsWith(".TA") ? "No news available for TASE stocks" : "No recent news"}
+            </p>
+          </section>
+        ) : null}
         {detail.news && detail.news.length > 0 && (
           <section className="drawer-sec">
             <h3 className="drawer-sec-title">News</h3>

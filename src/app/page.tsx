@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
+import type { StockRow, ScanWeights, EarningsHistory, LookupError } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
-import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
+import { computeWeightedScore, hasMinData, isValuePlay } from "@/lib/scoring";
 import { buildSectorPEMap } from "@/lib/signals";
 import { downloadCsv } from "@/lib/csv";
-import { ALL_TICKERS, BUFFETT_QUOTES } from "@/lib/tickers";
+import { ALL_TICKERS, BUFFETT_QUOTES, COMPANY_COUNT, oneListingEach } from "@/lib/tickers";
 
 import { Hero }            from "@/components/crystal/Hero";
 import { TopNav }          from "@/components/crystal/TopNav";
@@ -19,6 +19,7 @@ import { SectorBreakdown } from "@/components/crystal/SectorBreakdown";
 import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
 import { AiPortfolio }     from "@/components/crystal/AiPortfolio";
+import { DataAsOf, Footer, Methodology } from "@/components/crystal/Methodology";
 
 const WATCHLIST_KEY = "stockagent-watchlist-v1";
 
@@ -30,6 +31,12 @@ function loadWatchlist(): Set<string> {
 function saveWatchlist(s: Set<string>) {
   localStorage.setItem(WATCHLIST_KEY, JSON.stringify([...s]));
 }
+
+const LOOKUP_ERRORS: Record<LookupError, (sym: string) => string> = {
+  unknown_symbol: (s) => `Unknown symbol "${s}". Use the US ticker, or add .TA for Tel Aviv.`,
+  rate_limited:   (s) => `Yahoo is limiting requests right now, so ${s} couldn't load. Try again in a minute.`,
+  upstream:       (s) => `Yahoo Finance didn't return data for ${s}. The symbol may be fine — try again.`,
+};
 
 const WEIGHTS_KEY = "stockagent-weights-v1";
 
@@ -70,6 +77,8 @@ export default function DashboardPage() {
   const [weights, setWeightsState]        = useState<ScanWeights>(DEFAULT_WEIGHTS);
   const [analyzing, setAnalyzing]         = useState(false);
   const [analyzeError, setAnalyzeError]   = useState("");
+  const [scannedAt, setScannedAt]         = useState<string | null>(null);
+  const [showMethod, setShowMethod]       = useState(false);
   const [earningsMap, setEarningsMap]     = useState<Record<string, EarningsHistory>>({});
 
   useEffect(() => {
@@ -147,6 +156,7 @@ export default function DashboardPage() {
             setPartialRows([...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)));
           }
         }
+        setScannedAt((data as { scannedAt?: string } | undefined)?.scannedAt ?? null);
         es.close();
         setScanning(false);
         setProgress(1);
@@ -174,9 +184,9 @@ export default function DashboardPage() {
         sentiment:     String(weights.sentiment),
       });
       const res = await fetch(`/api/stock/${encodeURIComponent(sym)}?${qs}`);
-      const row: StockRow = await res.json();
+      const row = (await res.json().catch(() => ({ errorCode: "upstream" }))) as StockRow;
       if (!res.ok || row.error || row.price == null) {
-        setAnalyzeError(`Couldn't find data for "${sym}". Check the ticker (US symbols, or .TA for TASE).`);
+        setAnalyzeError(LOOKUP_ERRORS[row.errorCode ?? "upstream"](sym));
         return;
       }
       // Fold it into the result set so it stays available, then open the drawer.
@@ -185,7 +195,7 @@ export default function DashboardPage() {
       );
       setSelectedStock(row);
     } catch {
-      setAnalyzeError(`Lookup failed for "${sym}". Try again.`);
+      setAnalyzeError(`Couldn't reach StockAgent to look up ${sym}. Check your connection and try again.`);
     } finally {
       setAnalyzing(false);
     }
@@ -212,33 +222,39 @@ export default function DashboardPage() {
   }, [openSymbol]);
 
   // Re-rank instantly when weights change — no server round-trip
-  const liveRows = useMemo(() => {
+  // Rows without enough data to score are left out, so nothing ranks at 0 for
+  // lack of data.
+  const scoredRows = useMemo(() => {
     if (!partialRows.length) return [];
-    return [...partialRows]
+    return partialRows
+      .filter(hasMinData)
       .map((r) => ({ ...r, score: computeWeightedScore(r, weights) }))
       .sort((a, b) => b.score - a.score);
   }, [partialRows, weights]);
+  // Rankings show a dual-listed company once; search and the watchlist see both.
+  const liveRows = useMemo(() => oneListingEach(scoredRows), [scoredRows]);
+
+  const query = search.trim().toLowerCase();
+  const searchRows = useMemo(() => (
+    query ? scoredRows.filter((r) =>
+      r.symbol.toLowerCase().includes(query) || (r.name ?? "").toLowerCase().includes(query)) : []
+  ), [scoredRows, query]);
 
   const filteredRows = useMemo(() => {
-    let rows = liveRows;
+    if (query) return searchRows; // a search covers the whole scan, whatever the filters
+    let rows = scoredRows;
     if (marketFilter !== "All") {
       rows = rows.filter((r) =>
         marketFilter === "US" ? !r.symbol.endsWith(".TA") : r.symbol.endsWith(".TA")
       );
     }
-    if (buffett) rows = rows.filter((r) => isValuePlay(r));
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      rows = rows.filter((r) =>
-        r.symbol.toLowerCase().includes(q) || (r.name ?? "").toLowerCase().includes(q)
-      );
-    }
-    return rows;
-  }, [liveRows, marketFilter, buffett, search]);
+    rows = oneListingEach(rows); // after the market filter: Israel keeps TEVA.TA
+    return buffett ? rows.filter((r) => isValuePlay(r)) : rows;
+  }, [scoredRows, searchRows, query, marketFilter, buffett]);
 
   const top10Rows    = useMemo(() => filteredRows.slice(0, 10), [filteredRows]);
   const valuePlays   = useMemo(() => filteredRows.filter((r) => isValuePlay(r)), [filteredRows]);
-  const watchlistRows = useMemo(() => filteredRows.filter((r) => watchlist.has(r.symbol)), [filteredRows, watchlist]);
+  const watchlistRows = useMemo(() => scoredRows.filter((r) => watchlist.has(r.symbol)), [scoredRows, watchlist]);
   const sectorPEMap  = useMemo(() => buildSectorPEMap(liveRows), [liveRows]);
 
   const tabCounts = useMemo(() => ({
@@ -251,12 +267,13 @@ export default function DashboardPage() {
   // Keep drawer stock data fresh as re-ranks arrive
   useEffect(() => {
     if (!selectedStock) return;
-    const updated = liveRows.find((r) => r.symbol === selectedStock.symbol);
+    const updated = scoredRows.find((r) => r.symbol === selectedStock.symbol);
     if (updated) setSelectedStock(updated);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveRows]);
+  }, [scoredRows]);
 
   const tableRows =
+    query                     ? searchRows :
     activeTab === "top10"     ? top10Rows :
     activeTab === "value"     ? valuePlays :
     activeTab === "watchlist" ? watchlistRows :
@@ -301,6 +318,7 @@ export default function DashboardPage() {
 
   const emptyHint =
     !liveRows.length && !scanning          ? "Run a scan to see results" :
+    query && !searchRows.length            ? `No scanned stock matches "${search.trim()}". Use Analyze to look up any ticker.` :
     activeTab === "watchlist" && !watchlistRows.length ? "Star stocks to build your watchlist" :
     activeTab === "value" && !valuePlays.length ? "No value plays with current filters" :
     undefined;
@@ -332,18 +350,24 @@ export default function DashboardPage() {
           buffett={buffett}
           setBuffett={setBuffett}
           search={search}
-          setSearch={setSearch}
+          setSearch={(v) => { setSearch(v); setAnalyzeError(""); }}
           tilt
           onAnalyze={analyzeTicker}
           analyzing={analyzing}
           analyzeError={analyzeError}
-          hasExactMatch={liveRows.some((r) => r.symbol === search.trim().toUpperCase())}
+          hasExactMatch={scoredRows.some((r) => r.symbol === search.trim().toUpperCase())}
         />
 
         {liveRows.length > 0 || scanning ? (
           <>
             <MetricCards rows={liveRows} scanning={scanning} tilt />
             <Tabs tab={activeTab} setTab={setActiveTab} counts={tabCounts} />
+            <DataAsOf scannedAt={scannedAt} scanning={scanning} onMethod={() => setShowMethod(true)} />
+            {query && (activeTab === "top10" || activeTab === "value" || activeTab === "watchlist") ? (
+              <p className="search-note">
+                {searchRows.length} {searchRows.length === 1 ? "match" : "matches"} for “{search.trim()}” in the whole scan
+              </p>
+            ) : null}
 
             {activeTab === "aiport" ? (
               <AiPortfolio rows={liveRows} weights={weights} scanning={scanning} onSelect={setSelectedStock} />
@@ -368,10 +392,13 @@ export default function DashboardPage() {
           </>
         ) : (
           <div className="empty-state glass depth-1">
-            <p className="empty-hint">Click <strong>Run Scan</strong> to scan up to {ALL_TICKERS.length} stocks</p>
+            <p className="empty-hint">Click <strong>Run Scan</strong> to scan {COMPANY_COUNT} companies</p>
           </div>
         )}
+        <Footer onMethod={() => setShowMethod(true)} />
       </main>
+
+      <Methodology open={showMethod} onClose={() => setShowMethod(false)} weights={weights} />
 
       {selectedStock && (
         <StockDrawer
