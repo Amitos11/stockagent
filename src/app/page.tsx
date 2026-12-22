@@ -191,6 +191,26 @@ export default function DashboardPage() {
     }
   }, [analyzing, weights]);
 
+  // Deep link: ?ticker=NVDA opens that stock straight away, no scan needed.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current) return;
+    deepLinked.current = true;
+    const t = new URLSearchParams(window.location.search).get("ticker")?.trim() ?? "";
+    if (/^[A-Za-z0-9.\-]{1,12}$/.test(t)) void analyzeTicker(t);
+  }, [analyzeTicker]);
+
+  // Keep the URL in step with the open drawer so it can be shared.
+  const openSymbol = selectedStock?.symbol;
+  const hadOpen = useRef(false);
+  useEffect(() => {
+    if (!openSymbol && !hadOpen.current) return; // nothing opened yet: leave a pending link alone
+    hadOpen.current = true;
+    const url = new URL(window.location.href);
+    if (openSymbol) url.searchParams.set("ticker", openSymbol); else url.searchParams.delete("ticker");
+    window.history.replaceState(window.history.state, "", url);
+  }, [openSymbol]);
+
   // Re-rank instantly when weights change — no server round-trip
   const liveRows = useMemo(() => {
     if (!partialRows.length) return [];
@@ -274,10 +294,10 @@ export default function DashboardPage() {
   // so repeated scans or visitors don't add cost.
   const portfolioChecked = useRef(false);
   useEffect(() => {
-    if (scanning || !partialRows.length || portfolioChecked.current) return;
+    if (scanning || progress < 1 || portfolioChecked.current) return;
     portfolioChecked.current = true;
     fetch("/api/ai-portfolio?auto=1", { method: "POST" }).catch(() => { /* best effort */ });
-  }, [scanning, partialRows.length]);
+  }, [scanning, progress]);
 
   const emptyHint =
     !liveRows.length && !scanning          ? "Run a scan to see results" :
