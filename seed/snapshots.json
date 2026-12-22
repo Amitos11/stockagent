@@ -1,1 +1,79 @@
-[]
+[
+ {
+  "date": "2026-12-22",
+  "picks": [
+   {
+    "symbol": "RATI.TA",
+    "name": "Ratio Energies - Limited Partnership",
+    "score": 86.3,
+    "price": 5.318,
+    "currency": "ILS"
+   },
+   {
+    "symbol": "MU",
+    "name": "Micron Technology, Inc.",
+    "score": 85.9,
+    "price": 800,
+    "currency": "USD"
+   },
+   {
+    "symbol": "AFRM",
+    "name": "Affirm Holdings, Inc.",
+    "score": 85.8,
+    "price": 67.78,
+    "currency": "USD"
+   },
+   {
+    "symbol": "ISRA.TA",
+    "name": "Isramco Negev 2 Limited Partnership",
+    "score": 83.6,
+    "price": 2.166,
+    "currency": "ILS"
+   },
+   {
+    "symbol": "EOG",
+    "name": "EOG Resources, Inc.",
+    "score": 81,
+    "price": 143.57,
+    "currency": "USD"
+   },
+   {
+    "symbol": "VLO",
+    "name": "Valero Energy Corporation",
+    "score": 80,
+    "price": 360.98,
+    "currency": "USD"
+   },
+   {
+    "symbol": "FOXA",
+    "name": "Fox Corporation",
+    "score": 78.2,
+    "price": 71.76,
+    "currency": "USD"
+   },
+   {
+    "symbol": "PSX",
+    "name": "Phillips 66",
+    "score": 77.5,
+    "price": 248.6,
+    "currency": "USD"
+   },
+   {
+    "symbol": "TSM",
+    "name": "Taiwan Semiconductor Manufacturing Company Limited",
+    "score": 77,
+    "price": 358.04,
+    "currency": "USD"
+   },
+   {
+    "symbol": "META",
+    "name": "Meta Platforms, Inc.",
+    "score": 77,
+    "price": 722.49,
+    "currency": "USD"
+   }
+  ],
+  "sp500": 7349.16,
+  "ta125": 4127.51
+ }
+]
