@@ -75,7 +75,7 @@ body::after { /* grain */
 @media (prefers-reduced-motion: reduce) { .tilt-card { transform: none !important; } }
 
 /* ---------- top nav ---------- */
-.topnav { position: sticky; top: 0; z-index: 50; background: rgba(5,6,15,.95); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border-bottom: 1px solid rgba(255,255,255,.06); }
+.topnav { position: sticky; top: 0; z-index: 50; background: rgba(5,6,15,.985); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border-bottom: 1px solid rgba(255,255,255,.06); }
 .topnav-inner { max-width: 1280px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-orb {
@@ -98,7 +98,7 @@ body::after { /* grain */
 .run-btn {
   display: flex; align-items: center; gap: 9px; padding: 9px 20px; border-radius: 13px;
   font-size: 13.5px; font-weight: 600; color: #fff; letter-spacing: .01em;
-  background: linear-gradient(135deg, var(--indigo) 0%, var(--violet) 100%);
+  background: linear-gradient(135deg, #5d60ee 0%, #8353f3 100%);
   box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset, 0 6px 24px rgba(99,102,241,.45);
   transition: transform .2s, box-shadow .2s;
   white-space: nowrap;
@@ -221,7 +221,7 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 .tab-btn { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 11px; font-size: 13px; font-weight: 500; color: var(--muted); border: 1px solid transparent; transition: all .2s; }
 .tab-btn:hover { color: var(--ink); }
 .tab-btn.on { color: #c7d2fe; background: rgba(129,140,248,.12); border-color: rgba(129,140,248,.3); box-shadow: 0 0 16px rgba(99,102,241,.15); }
-.tab-count { font-size: 11px; color: var(--faint); background: rgba(255,255,255,.06); padding: 1px 7px; border-radius: 99px; }
+.tab-count { font-size: 11px; color: var(--muted); background: rgba(255,255,255,.06); padding: 1px 7px; border-radius: 99px; }
 
 /* ---------- results table ---------- */
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
