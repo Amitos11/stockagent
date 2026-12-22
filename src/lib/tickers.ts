@@ -1,4 +1,4 @@
-// ~520 ticker universe — US large/mid-cap by sector + Israeli NASDAQ + TASE.
+// ~590 ticker universe — US large/mid-cap by sector + Israeli NASDAQ + TASE.
 //
 // The universe is defined ONCE, grouped by sector, in `UNIVERSE` below.
 // `TICKERS`, `SECTOR_MAP`, and `ALL_TICKERS` are all derived from it, so adding
@@ -13,21 +13,29 @@ export type SectorKey =
   | "Finance"
   | "Energy"
   | "Industrial"
+  | "Comms"
+  | "Real Estate"
   | "Israel"
-  | "TASE";
+  | "TASE"    // Tel Aviv stock whose industry Yahoo doesn't give
+  | "Other";  // looked up on demand, industry unknown
 
 // ── Sector-grouped universe (US + Israeli NASDAQ) ───────────────────────────────
 // First sector a symbol appears in wins (dedup is handled in the derivation step).
 
-const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
-  // Mega-cap tech, communication services, media & networking hardware
+const UNIVERSE: Partial<Record<SectorKey, string[]>> = {
+  // Mega-cap tech & networking hardware
   Tech: [
-    "AAPL", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "TSLA", "NFLX",
-    "DIS", "CMCSA", "T", "VZ", "TMUS", "CSCO", "IBM", "DELL", "HPQ", "HPE",
+    "AAPL", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "TSLA",
+    "CSCO", "IBM", "DELL", "HPQ", "HPE",
     "NTAP", "STX", "WDC", "GLW", "FFIV", "ANET", "MSI", "GEN",
-    "TTWO", "EA", "WBD", "PARA", "FOXA", "FOX", "OMC", "LYV",
-    "NWSA", "MTCH", "GRMN", "KEYS", "ZBRA", "TDY", "TRMB", "PTC", "CIEN",
+    "GRMN", "KEYS", "ZBRA", "TDY", "TRMB", "PTC", "CIEN",
     "WDAY",
+  ],
+
+  // Telecom, media, entertainment & advertising
+  Comms: [
+    "NFLX", "DIS", "CMCSA", "T", "VZ", "TMUS", "TTWO", "EA", "WBD", "PSKY",
+    "FOXA", "FOX", "OMC", "LYV", "NWSA", "MTCH",
   ],
 
   // Semiconductors & semiconductor equipment
@@ -45,7 +53,7 @@ const UNIVERSE: Record<Exclude<SectorKey, "TASE">, string[]> = {
     "BILL", "GTLB", "TEAM", "DOCU", "ZM", "SHOP", "APP", "DUOL", "TTD",
     "RBLX", "SNAP", "PINS", "U", "PATH", "S", "FROG", "ESTC",
     "DBX", "BOX", "PCOR", "BRZE", "GWRE", "MANH", "TYL", "PEGA", "APPF",
-    "FICO", "ADSK", "ANSS", "CDNS", "SNPS", "EPAM", "CTSH", "ACN", "AKAM",
+    "FICO", "ADSK", "CDNS", "SNPS", "EPAM", "CTSH", "ACN", "AKAM",
     "FSLY", "DOCN", "AI", "GTM", "ASAN", "MSTR", "DT",
     "GDDY", "VRSN", "CDW", "GLOB", "BSY", "OTEX", "QTWO", "BLKB", 
   ],
@@ -166,35 +174,92 @@ export const TASE_TICKERS = [
   // (exact agorot-price match) and worth including for a defense-tech name.
 ] as const;
 
+// Industry of each Tel Aviv stock, from Yahoo's company profiles (2026-12-22),
+// mapped by yahooSector() below. Utilities sit under Energy and materials under
+// Industrial, as for the US names.
+const TASE_SECTORS: Partial<Record<SectorKey, string>> = {
+  Finance: `
+    AYAL CLIS DSCT ELRN FIBI HARL IBI IDIN ISCD LBRA LUMI MGDL MMHD MTAV MZTF PHOE POLI TASE
+    WESR`,
+  "Real Estate": `
+    ACRO AFPR AFRE ALHE AMOT ARGO ARPT ASHG AURA AZRG BIG DISI ELCRE GCT GVYM MGOR MLSR PTBL
+    RIT1 SMT`,
+  Energy: `
+    DLEKG DORL ENLT ENOG ENRG EQTL ISRA KEN NOFR NVPT NWMD OPCE ORA ORL PAZ RATI TMRP`,
+  Industrial: `
+    AMPA ARYT BSEN DNYA ELAL ELCO ELTR ESLT ICL ILCO INRM NXSN SKBN SPEN TATT THES`,
+  Software: `
+    ALLT FORTY HLAN MTRX NICE NYAX TSG`,
+  Tech: `
+    AUDC CMER GILT PCBT PRTC RLCO`,
+  Semis: `
+    CAMT NVMI TSEM`,
+  Comms: `
+    BEZQ CEL PERI PTNR`,
+  Consumer: `
+    AZRM DELG FOX FTAL ISRO SAE STRS`,
+  Healthcare: `
+    TEVA`,
+};
+
+// ── One company, two listings ───────────────────────────────────────────────────
+
+/**
+ * Second listings of a company that is also in the universe → the listing we
+ * rank. Both are scanned (the owner may hold either one, and prices differ),
+ * but rankings show a company once.
+ */
+const SECOND_LISTING: Record<string, string> = {
+  "TEVA.TA": "TEVA", "NICE.TA": "NICE", "CAMT.TA": "CAMT", "NVMI.TA": "NVMI",
+  GOOG: "GOOGL", FOX: "FOXA",
+};
+
+/** Drop second listings whose main listing is also in the list. */
+export function oneListingEach<T extends { symbol: string }>(rows: T[]): T[] {
+  const have = new Set(rows.map((r) => r.symbol));
+  return rows.filter((r) => !have.has(SECOND_LISTING[r.symbol] ?? ""));
+}
+
+/** "Also listed as TEVA.TA (Tel Aviv)", or null when there's a single listing. */
+export function otherListing(symbol: string): string | null {
+  const other = SECOND_LISTING[symbol]
+    ?? Object.keys(SECOND_LISTING).find((k) => SECOND_LISTING[k] === symbol);
+  if (!other) return null;
+  const market = other.endsWith(".TA") ? "Tel Aviv" : symbol.endsWith(".TA") ? "US" : "other share class";
+  return `Also listed as ${other} (${market})`;
+}
+
 // ── Derivation — dedup, first-sector-wins ───────────────────────────────────────
 
-export const SECTOR_ORDER: SectorKey[] = [
+const SECTOR_ORDER: SectorKey[] = [
   "Tech", "Semis", "Software", "Healthcare",
   "Consumer", "Finance", "Energy", "Industrial",
-  "Israel", "TASE",
+  "Comms", "Israel",
 ];
 
 const _sectorMap: Record<string, SectorKey> = {};
 const _usSymbols: string[] = [];
 
 for (const sector of SECTOR_ORDER) {
-  if (sector === "TASE") continue;
-  for (const sym of UNIVERSE[sector]) {
+  for (const sym of UNIVERSE[sector] ?? []) {
     if (sym in _sectorMap) continue; // dedup — first sector wins
     _sectorMap[sym] = sector;
     _usSymbols.push(sym);
   }
 }
-for (const sym of TASE_TICKERS) {
-  if (sym in _sectorMap) continue;
-  _sectorMap[sym] = "TASE";
+for (const sym of TASE_TICKERS) _sectorMap[sym] = "TASE";
+for (const [sector, list] of Object.entries(TASE_SECTORS)) {
+  for (const t of list.trim().split(/\s+/)) _sectorMap[`${t}.TA`] = sector as SectorKey;
 }
 
 /** All US/NASDAQ-listed symbols (excludes ".TA"). */
 export const TICKERS = _usSymbols;
 
-/** Full scan universe — US symbols followed by TASE symbols. ~520 total. */
+/** Full scan universe — US symbols followed by TASE symbols. */
 export const ALL_TICKERS = [...TICKERS, ...TASE_TICKERS] as const;
+
+/** Companies in a full scan, counting a dual-listed one once. */
+export const COMPANY_COUNT = ALL_TICKERS.length - Object.keys(SECOND_LISTING).length;
 
 export type Ticker = (typeof ALL_TICKERS)[number];
 
@@ -203,34 +268,27 @@ export const SECTOR_MAP: Record<string, SectorKey> = _sectorMap;
 /** Israeli stocks — NASDAQ-listed + TASE. They sit at the tail of ALL_TICKERS,
  *  so a partial scan (e.g. 500) drops them; the scan always unions these in. */
 export const ISRAELI_TICKERS: string[] = ALL_TICKERS.filter(
-  (s) => _sectorMap[s] === "Israel" || _sectorMap[s] === "TASE"
+  (s) => _sectorMap[s] === "Israel" || s.endsWith(".TA")
 );
 
 export function getSector(symbol: string): SectorKey {
-  return SECTOR_MAP[symbol] ?? (symbol.endsWith(".TA") ? "TASE" : "Tech");
+  return SECTOR_MAP[symbol] ?? (symbol.endsWith(".TA") ? "TASE" : "Other");
 }
 
-// ── Sector display metadata ─────────────────────────────────────────────────────
-
-export interface SectorMeta {
-  label: string;
-  cssClass: string;
-  color: string;
-  market: "US" | "IL";
+/** Yahoo's sector + industry → ours, for tickers outside the scan universe. */
+export function yahooSector(sector?: string, industry = ""): SectorKey | null {
+  if (sector === "Technology") {
+    if (/semicond/i.test(industry)) return "Semis";
+    return /software|information technology/i.test(industry) ? "Software" : "Tech";
+  }
+  const map: Record<string, SectorKey> = {
+    "Financial Services": "Finance", "Real Estate": "Real Estate", Industrials: "Industrial",
+    "Basic Materials": "Industrial", Energy: "Energy", Utilities: "Energy",
+    "Consumer Cyclical": "Consumer", "Consumer Defensive": "Consumer",
+    "Communication Services": "Comms", Healthcare: "Healthcare",
+  };
+  return map[sector ?? ""] ?? null;
 }
-
-export const SECTOR_META: Record<SectorKey, SectorMeta> = {
-  Tech:       { label: "Mega-cap Tech",  cssClass: "sector-tech",       color: "#6366f1", market: "US" },
-  Semis:      { label: "Semis & HW",     cssClass: "sector-semis",      color: "#8b5cf6", market: "US" },
-  Software:   { label: "Software/Cloud", cssClass: "sector-software",   color: "#22d3ee", market: "US" },
-  Healthcare: { label: "Healthcare",     cssClass: "sector-healthcare", color: "#10b981", market: "US" },
-  Consumer:   { label: "Consumer",       cssClass: "sector-consumer",   color: "#f59e0b", market: "US" },
-  Finance:    { label: "Financials",     cssClass: "sector-finance",    color: "#3b82f6", market: "US" },
-  Energy:     { label: "Energy",         cssClass: "sector-energy",     color: "#f97316", market: "US" },
-  Industrial: { label: "Industrials",    cssClass: "sector-industrial", color: "#94a3b8", market: "US" },
-  Israel:     { label: "Israel NASDAQ",  cssClass: "sector-israel",     color: "#60a5fa", market: "IL" },
-  TASE:       { label: "TASE",           cssClass: "sector-tase",       color: "#34d399", market: "IL" },
-};
 
 export const BUFFETT_QUOTES = [
   { text: "Price is what you pay. Value is what you get.", context: "On value investing" },

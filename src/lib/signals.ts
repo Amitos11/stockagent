@@ -10,7 +10,9 @@ export const SECTOR_COLORS: Record<string, string> = {
   Finance: "#60a5fa",
   Energy: "#f97316",
   Industrial: "#94a3b8",
-  Israel: "#60a5fa",
+  Comms: "#f472b6",
+  "Real Estate": "#fcd34d",
+  Israel: "#38bdf8",
   TASE: "#34d399",
 };
 

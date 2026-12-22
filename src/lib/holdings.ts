@@ -11,7 +11,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import type { StockRow } from "./types";
-import { ALL_TICKERS } from "./tickers";
+import { ALL_TICKERS, oneListingEach, otherListing } from "./tickers";
 import { dataPath } from "./dataDir";
 import { tg, escapeHtml as esc } from "./telegram";
 import { computeWeightedScore } from "./scoring";
@@ -385,11 +385,11 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
     for (const a of alerts) lines.push(`   ⚠️ ${esc(a)}`);
 
     // A stronger stock from the same sector to look at, if this one weakens.
-    // Skipped for Tel Aviv stocks: their data only says "TASE" (the market),
-    // so "same sector" would pair, say, a defense company with an energy one.
+    // Skipped when the industry is unknown ("TASE" is only the market's name).
     if (alerts.length && r.sector !== "TASE") {
       const held = new Set(h.map((y) => y.symbol));
-      const alt = rows
+      const alt = oneListingEach(rows)
+        .filter((o) => !otherListing(o.symbol)?.includes(` ${x.symbol} `))
         .filter((o) => o.sector === r.sector && !held.has(o.symbol) && o.qualityGrowth != null && o.price)
         .map((o) => ({ o, s: computeWeightedScore(o, DEFAULT_WEIGHTS) }))
         .filter(({ s }) => s >= score + 15)
@@ -403,8 +403,7 @@ export async function holdingsReport(rows: StockRow[], opts: { onlyAlerts?: bool
   if (total > 0 && values.length >= 2) {
     const top = [...values].sort((a, b) => b.ils - a.ils)[0];
     if (top.ils / total > 0.35) { lines.push(`⚖️ ${esc(top.symbol)} היא ${(top.ils / total * 100).toFixed(0)}% מהתיק — ריכוזיות גבוהה`); alertsCount++; }
-    // "TASE" is the Tel Aviv market label, not an industry, and the owner
-    // holds Israeli stocks on purpose — so it doesn't count as a sector here.
+    // "TASE" means the industry is unknown, so it doesn't count as a sector here.
     const bySector = new Map<string, number>();
     for (const v of values) if (v.sector !== "TASE" && v.sector !== "Fund") bySector.set(v.sector, (bySector.get(v.sector) ?? 0) + v.ils);
     const [sec, val] = [...bySector.entries()].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
