@@ -1,123 +1,99 @@
-# StockBot Web — Claude Session Context
+# StockAgent — session context
 
-## Project Overview
-A Next.js 15 stock screening web app that scans 59 reliable tickers using yfinance (Python subprocess),
-scores them by Growth / Profitability / Valuation weights, and streams results via SSE.
+A stock screener: scans 591 tickers (491 US, 100 Tel Aviv), scores each on five
+pillars, and streams the ranking live. It also runs a personal daily agent that
+sends a Hebrew morning brief to the owner's Telegram.
 
-**Live URL:** https://stockagent-zudp.onrender.com  
-**GitHub:** https://github.com/Amitos11/stockagent  
-**Local dev:** `npm run dev` → http://localhost:3000  
+- **Live:** https://stockagent-zudp.onrender.com (Render Starter, **512MB RAM**, auto-deploys `main`)
+- **Repo:** https://github.com/Amitos11/stockagent (public: never commit keys or holdings)
+- **Stack:** Next.js 15 App Router, TypeScript, Tailwind v4, Python 3 + yfinance as a subprocess
+- **Run:** `npm run dev`. Before a push: `npx tsc --noEmit` and `npm run build`
 
----
+Render start command (installs the Python packages into `src/scripts/_pylibs`):
 
-## Tech Stack
-- **Frontend:** Next.js 15 App Router, TypeScript, Tailwind CSS v4
-- **Data fetching:** Python 3 + yfinance (subprocess via Node.js `spawn`)
-- **Deployment:** Render.com (Starter $7/mo, Node.js service)
-- **News:** NewsAPI.org (`NEWS_API_KEY` in `.env.local`)
-
----
-
-## Render Start Command
 ```
 python3 -m pip install yfinance --target=./src/scripts/_pylibs -q --upgrade; npm start -- -p $PORT
 ```
-This installs yfinance into `src/scripts/_pylibs/` at startup so Python can import it.
-`yf_fetch.py` adds that path via `sys.path.insert(0, _pylibs)`.
 
----
+## Scoring (`src/lib/scoring.ts`)
 
-## Key Files
+| Pillar | Default weight | Inputs |
+|---|---|---|
+| Growth | 25 | EPS and revenue growth |
+| Profitability | 25 | Operating margin, ROE |
+| Valuation | 20 | Trailing P/E |
+| Future outlook | 15 | Next-year estimates, target upside, analyst consensus |
+| Market sentiment | 15 | 200-day trend, 1/3-month momentum, distance from the high |
 
-| File | Purpose |
-|------|---------|
-| `src/app/page.tsx` | Main UI — scan controls, SSE client, results table, drawer |
-| `src/app/api/scan/stream/route.ts` | SSE endpoint — spawns Python, streams rows, caches results |
-| `src/scripts/yf_fetch.py` | Python data fetcher — stock/batch/stream/candles/news/enrich |
-| `src/lib/tickers.ts` | List of ~83 ticker symbols |
-| `src/lib/scoring.ts` | `applyScores`, `generateInsight`, `isValuePlay`, `hasMinData` |
-| `src/lib/types.ts` | TypeScript types: `StockRow`, `ScanResult`, `ScanWeights` |
-| `src/lib/fetcher.ts` | Node.js helpers — calls Python subprocess |
-| `src/components/CandlestickChart.tsx` | TradingView lightweight-charts candle chart |
-| `src/components/NewsSection.tsx` | NewsAPI.org news cards per stock |
-| `src/app/api/news/[symbol]/route.ts` | NewsAPI proxy route |
-| `src/app/api/candles/[symbol]/route.ts` | Candle history route |
-| `src/app/globals.css` | Global CSS including custom range slider styles |
-| `.env.local` | `NEWS_API_KEY=<set in .env.local / Render env — never commit>` |
-| `requirements.txt` | `yfinance==0.2.54` |
+- Each pillar is 0–100. The weighted sum is multiplied by a financial-health factor.
+- One missing metric inside a pillar counts as neutral (0.5).
+- With no outlook or sentiment data at all, that pillar leaves the denominator.
+- Weights live in the browser (`localStorage`). Changing them re-ranks without a new scan.
 
----
+## API routes (`src/app/api`)
 
-## Architecture — SSE Scan Flow
-1. User adjusts Growth/Profitability/Valuation sliders → clicks Scan
-2. Frontend opens `EventSource` → `GET /api/scan/stream?growth=X&profitability=Y&valuation=Z`
-3. Server checks 30-min file cache (`.scan-cache.json`) — hit → returns complete event immediately
-4. Cache miss → spawns `python3 src/scripts/yf_fetch.py stream SYM1,SYM2,...`
-5. Python fetches stocks in parallel (4 workers), prints each row as JSON line to stdout
-6. Node reads stdout line-by-line → scores each row → emits `stock` SSE event to browser
-7. On Python exit → builds final ranked result → emits `complete` event → saves to cache
-8. Browser receives `stock` events (live updates) then `complete` event (final ranked table)
+| Route | What it does |
+|---|---|
+| `GET scan/stream` | Scan over SSE: `start`, `stock` per ticker, `complete` |
+| `GET stock/[symbol]` | One stock with news, analysts, estimates and latest quarter |
+| `GET candles/[symbol]` | Six months of daily candles |
+| `GET earnings?symbols=` | Last-quarter EPS beat/miss, up to 40 symbols |
+| `whats-next` | On-demand OpenAI web research for one company (daily cap, 7-day cache) |
+| `ai-portfolio` | Monthly AI model portfolio; `POST ?auto=1` builds only if the month has none |
+| `daily-brief` | `POST` sends the morning brief, once a day, from 09:00 Israel time |
+| `telegram/webhook`, `telegram/setup` | Bot commands for the owner's holdings |
 
----
+A cached scan sends one `complete` with the ranked rows in `data.valid`. A live
+one sends the rows as `stock` events and `complete` carries only `scannedAt` and `weights`.
 
-## SSE Event Format
-```json
-{ "type": "start",    "data": { "total": 83 } }
-{ "type": "stock",    "data": { "row": {...}, "received": 5, "total": 83 } }
-{ "type": "complete", "data": { "allRows": [...], "valid": [...], "top10": [...], "scannedAt": "...", "weights": {...} } }
-{ "type": "error",    "data": { "message": "..." } }
-```
+## Memory: read before touching scans or Python calls
 
----
+The service was OOM-killed on 2026-12-18. Peak RSS: scan ~190MB, any yfinance
+command ~140MB, `candles` ~58MB. So:
 
-## Python yf_fetch.py — Key Design
-- **Shared session:** `requests.Session()` at module level, passed to all `yf.Ticker(symbol, session=_session)`
-  — This prevents Yahoo Finance 401 crumb errors when running parallel threads
-- **stream_parallel:** 4 workers, first batch staggered (0.2s each), retry pass for any 401/rate failures
-- **fetch_stock:** max 2 retries, sleep max 4s on rate limit
-- **Next earnings:** read from `info["earningsTimestampStart"]` — no extra HTTP call
-- **_pylibs path:** auto-added at top of script for Render deployment
+- `src/lib/scanManager.ts`: one scan at a time. Requests join the running scan if
+  it covers their tickers, otherwise they queue. Raw rows are cached once,
+  without weights (2 hours, two scans at most), and scored per request.
+- `src/lib/pythonPool.ts`: every Python child waits for room in a shared 250MB budget.
+  Start new Python work through `runPython` in `fetcher.ts`, never a bare `spawn`.
+- `yf_fetch.py` imports yfinance lazily so light commands stay light.
 
----
+## Data (`src/scripts/yf_fetch.py`)
 
-## Slider UI (WeightSlider component in page.tsx)
-- Three sliders: Growth (blue #60a5fa), Profitability (purple #a78bfa), Valuation (amber #fbbf24)
-- Each has: colored filled track (inline gradient), white thumb with colored border (CSS in globals.css)
-- +/− buttons (±5) and number input for precise control
-- Colors sum enforced: when one changes, others scale proportionally
+- Main source is Yahoo's chart and fundamentals-timeseries endpoints (no crumb).
+  Analyst data comes from quoteSummary, cached 24h in `.outlook-cache.json`.
+- Yahoo dropped P/E, market cap, EBITDA and total revenue from timeseries in late
+  2026. They're computed here from shares, net income and operating revenue.
+- **TASE prices leave this script in shekels** (`currency: "ILS"`). Yahoo quotes
+  agorot (`ILA`). Code calling Yahoo directly (`holdings.ts`, the webhook) must
+  convert shares itself and leave index levels unscaled.
+- Some TASE companies report in USD: see `financialCurrency`.
 
----
+## State
 
-## Known Issues / Fixed
-- ✅ SSE results disappearing — fixed `sseEvent()` to nest under `data` key
-- ✅ Hydration error — `suppressHydrationWarning` on timestamp span
-- ✅ clientWidth null crash — null check after async import in CandlestickChart
-- ✅ NewsAPI returning PyPI packages — added financial keywords to query
-- ✅ python not found on Linux — `process.platform === "win32" ? "python" : "python3"`
-- ✅ 401 Invalid Crumb errors — shared `requests.Session` across all threads
-- ✅ Slider track black — removed `background` from globals.css, use inline gradient only
-- ✅ Scan taking 4+ min — removed calendar HTTP call, stagger only first batch
+- Shared state sits on `globalThis`, because Next.js can bundle a module once per route.
+- Runtime files (`dataPath()`) are wiped on every deploy. Holdings survive in a
+  pinned Telegram message; the month's portfolio survives in `seed/ai-portfolio.json`
+  (replace it when a new month's portfolio is built).
 
----
+## UI (`src/app/page.tsx`, `src/components/crystal`)
 
-## What's Working
-- Full scan of ~83 stocks with parallel fetching + retry
-- Live streaming results to browser via SSE
-- 30-min persistent cache (survives Render restarts)
-- Weighted scoring: Growth / Profitability / Valuation
-- Stock drawer: candle chart (1 month), news (NewsAPI), enriched data
-- Deployed and running on Render.com
+- `TopNav`, `Hero` + `MarketGlobe`, `ControlsPanel` (weights, search), `MetricCards`, `Tabs`
+- `ResultsTable`, `SectorBreakdown`, `Heatmap`, `AiPortfolio`
+- `StockDrawer` with `WhatsNext`; `?ticker=NVDA` opens it directly
+- `primitives.tsx`: `ScoreRing`, `TableScroll`, chips and badges
 
----
+The owner likes this dark-glass look. Fix problems inside it; show a mockup
+before any visual redesign.
 
-## Next Steps (Discussed, Not Yet Implemented)
-1. **Additional APIs** — Financial Modeling Prep (FMP), Alpha Vantage, or FRED to supplement yfinance
-2. **Dark mode**
-3. **Watchlist** — save favorite stocks
-4. **Price alerts**
+## Environment variables
 
----
+`OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Optional:
+`OPENAI_MODEL`, `APP_URL`, `DATA_DIR`, `FMP_API_KEY`, `PYTHON_BUDGET_MB`.
 
-## How to Resume
-Paste this file's contents at the start of a new Claude conversation, then say what you want to do next.
-The full project is at: `C:\Users\User\Documents\stockbot-web`
+OpenAI credit is small: keep caps on every paid call.
+
+## Schedule
+
+`.github/workflows/daily-brief.yml` refreshes the scan and sends the brief on weekdays.
+GitHub often starts scheduled runs hours late.
