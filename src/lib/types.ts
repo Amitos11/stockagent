@@ -91,6 +91,8 @@ export interface StockRow {
   // Value investing flags
   isValuePlay?: boolean;
   rank?: number;
+  /** When the row was fetched from Yahoo (ISO, UTC). */
+  asOf?: string;
   error?: string;
   errorCode?: LookupError;
 }

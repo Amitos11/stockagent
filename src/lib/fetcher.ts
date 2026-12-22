@@ -8,7 +8,7 @@ import { join } from "path";
 import { COST, withPythonSlot } from "./pythonPool";
 import type {
   StockRow, NewsItem, Management, QuarterlyData,
-  ForwardEstimates, EarningsHistory, CandleData, AnalystData,
+  ForwardEstimates, EarningsHistory, CandleData, AnalystData, LookupError,
 } from "./types";
 
 // ── subprocess helper ──────────────────────────────────────────────────────────
@@ -56,11 +56,15 @@ function execPython(cmd: string, arg: string, timeoutMs: number): Promise<unknow
   });
 }
 
+/** HTTP status for a failed single-stock lookup. */
+export const ERROR_STATUS: Record<LookupError, number> = { unknown_symbol: 404, rate_limited: 429, upstream: 502 };
+
 // ── public API ─────────────────────────────────────────────────────────────────
 
 export async function fetchStock(symbol: string): Promise<StockRow> {
   try {
     const data = await runPython("stock", symbol, 25_000) as StockRow;
+    data.asOf = new Date().toISOString();
     return data;
   } catch (err) {
     console.error(`[stock] ${symbol}:`, String(err).slice(0, 200));

@@ -46,7 +46,8 @@ python3 -m pip install yfinance --target=./src/scripts/_pylibs -q --upgrade; npm
 | `whats-next` | On-demand OpenAI web research for one company (daily cap, 7-day cache) |
 | `ai-portfolio` | Monthly AI model portfolio; `POST ?auto=1` builds only if the month has none |
 | `daily-brief` | `POST` sends the morning brief, once a day, from 09:00 Israel time |
-| `telegram/webhook`, `telegram/setup` | Bot commands for the owner's holdings |
+| `GET score/[symbol]` | Public score API: default weights, 30-minute cache, rate limited. Documented on `/api-docs` |
+| `telegram/webhook`, `telegram/setup` | Bot commands for the owner's holdings and watchlist. Call `setup` again after changing the command menu |
 
 A cached scan sends one `complete` with the ranked rows in `data.valid`. A live
 one sends the rows as `stock` events and `complete` carries only `scannedAt` and `weights`.
@@ -89,6 +90,15 @@ command ~140MB, `candles` ~58MB. So:
 - Runtime files (`dataPath()`) are wiped on every deploy. Holdings survive in a
   pinned Telegram message; the month's portfolio survives in `seed/ai-portfolio.json`
   (replace it when a new month's portfolio is built).
+
+## Watchlist (`watch.ts`)
+
+`/watch NVDA` in the bot. After every fresh scan `checkWatches()` compares each stock with
+the score it had when added or last alerted on, and writes when it crossed 70 or 50 or when
+earnings are within 3 days. One message a day, 08:00 to 23:00 Israel time, no AI. A score
+that moved only because Yahoo dropped the analyst data is ignored. The list and the last
+alert date live on the pinned holdings message, so `render()` and the parsers in
+`holdings.ts` must stay in step.
 
 ## Track record
 

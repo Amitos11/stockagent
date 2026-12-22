@@ -38,6 +38,20 @@ interface Store {
   holdings: Holding[]; pinnedId: number | null; loaded: boolean;
   /** Israel date of the last morning brief — kept here so a redeploy can't cause a second one. */
   lastBrief?: string;
+  /** Stocks followed with /watch (logic in watch.ts). */
+  watches?: Watch[];
+  /** Israel date of the last watchlist message. */
+  lastAlert?: string;
+}
+
+export interface Watch {
+  symbol: string;
+  /** Score when added or last alerted on; a crossing is measured from it. */
+  score: number;
+  /** There was no analyst data behind that score. */
+  noOutlook?: boolean;
+  /** Report date already alerted on. */
+  earnings?: string;
 }
 
 const FILE = dataPath(".holdings.json");
@@ -47,17 +61,34 @@ const UNIVERSE = new Set<string>(ALL_TICKERS as readonly string[]);
 // ── pinned-message format ─────────────────────────────────────────────────────
 const HEADER = "📌 התיק שלי";
 const BRIEF_MARK = "🕘 תקציר אחרון:";
-function render(h: Holding[], lastBrief?: string): string {
+const WATCH_MARK = "🔔 במעקב:";
+const ALERT_MARK = "🔔 התראת מעקב אחרונה:";
+const NO_OUTLOOK_MARK = "(ללא תחזית)";
+function render({ holdings: h, lastBrief, watches, lastAlert }: Store): string {
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()).split("-");
   const lines = [`${HEADER} · עודכן ${d}.${m}.${y}`];
   if (!h.length) lines.push("(ריק — שלח למשל: קניתי 10 NVDA ב-145)");
   for (const x of h) {
     lines.push(`• ${x.symbol} · ${x.qty} @ ${x.avg ?? "?"}${x.track && x.k ? ` ~ ${x.track}×${x.k.toPrecision(6)}` : ""}`);
   }
+  if (watches?.length) {
+    lines.push(WATCH_MARK);
+    // "◦", not "•", so the holdings parser skips these lines.
+    for (const w of watches) {
+      lines.push(`◦ ${w.symbol} · ציון ${w.score}${w.noOutlook ? ` ${NO_OUTLOOK_MARK}` : ""}${w.earnings ? ` · דוח ${w.earnings}` : ""}`);
+    }
+  }
+  if (lastAlert) lines.push(`${ALERT_MARK} ${lastAlert}`);
   if (lastBrief) lines.push(`${BRIEF_MARK} ${lastBrief}`);
   return lines.join("\n");
 }
-const parseBriefDate = (text: string) => text.match(new RegExp(`${BRIEF_MARK} (\\d{4}-\\d{2}-\\d{2})`))?.[1];
+const parseDate = (text: string, mark: string) => text.match(new RegExp(`${mark} (\\d{4}-\\d{2}-\\d{2})`))?.[1];
+function parseWatches(text: string): Watch[] {
+  return text.split("\n").flatMap((line) => {
+    const m = line.match(/^◦\s*([A-Z0-9.\-]+)\s*·\s*ציון ([\d.]+)( \(ללא תחזית\))?(?:\s*·\s*דוח (\d{4}-\d{2}-\d{2}))?/);
+    return m ? [{ symbol: m[1], score: Number(m[2]), ...(m[3] ? { noOutlook: true } : {}), ...(m[4] ? { earnings: m[4] } : {}) }] : [];
+  });
+}
 function parsePinned(text: string): Holding[] | null {
   if (!text.startsWith(HEADER)) return null;
   const out: Holding[] = [];
@@ -78,7 +109,8 @@ export async function loadHoldings(): Promise<Holding[]> {
   try {
     if (existsSync(FILE)) {
       const f = JSON.parse(readFileSync(FILE, "utf-8")) as Omit<Store, "loaded">;
-      s.holdings = f.holdings; s.pinnedId = f.pinnedId; s.lastBrief = f.lastBrief; s.loaded = true;
+      s.holdings = f.holdings; s.pinnedId = f.pinnedId; s.lastBrief = f.lastBrief;
+      s.watches = f.watches; s.lastAlert = f.lastAlert; s.loaded = true;
       return s.holdings;
     }
   } catch { /* fall through to Telegram */ }
@@ -89,7 +121,11 @@ export async function loadHoldings(): Promise<Holding[]> {
   if (!chat) return s.holdings; // Telegram unreachable: try again next time, don't settle on "empty"
   const pin = chat.pinned_message;
   const parsed = pin?.from?.is_bot && pin.text ? parsePinned(pin.text) : null;
-  if (parsed) { s.holdings = parsed; s.pinnedId = pin!.message_id; s.lastBrief = parseBriefDate(pin!.text!); }
+  if (parsed) {
+    const text = pin!.text!;
+    s.holdings = parsed; s.pinnedId = pin!.message_id;
+    s.lastBrief = parseDate(text, BRIEF_MARK); s.lastAlert = parseDate(text, ALERT_MARK); s.watches = parseWatches(text);
+  }
   s.loaded = true;
   return s.holdings;
 }
@@ -97,7 +133,12 @@ export async function loadHoldings(): Promise<Holding[]> {
 async function saveHoldings(h: Holding[]): Promise<void> {
   const s = (g.__holdings ??= { holdings: [], pinnedId: null, loaded: true });
   s.holdings = h;
-  const text = render(h, s.lastBrief);
+  await savePinned(s);
+}
+
+/** Write the store to the pinned message, pinning a new one if there is none. */
+async function savePinned(s: Store): Promise<void> {
+  const text = render(s);
   const chatId = process.env.TELEGRAM_CHAT_ID;
   let edited = false;
   if (s.pinnedId) edited = !!(await tg("editMessageText", { chat_id: chatId, message_id: s.pinnedId, text }));
@@ -113,7 +154,7 @@ async function saveHoldings(h: Holding[]): Promise<void> {
 
 function saveFile(s: Store) {
   try {
-    writeFileSync(FILE, JSON.stringify({ holdings: s.holdings, pinnedId: s.pinnedId, lastBrief: s.lastBrief }), "utf-8");
+    writeFileSync(FILE, JSON.stringify({ holdings: s.holdings, pinnedId: s.pinnedId, lastBrief: s.lastBrief, watches: s.watches, lastAlert: s.lastAlert }), "utf-8");
   } catch { /* ignore */ }
 }
 
@@ -130,9 +171,25 @@ export async function markBriefSent(date: string): Promise<void> {
   if (!s.loaded) return;
   s.lastBrief = date;
   if (s.pinnedId) {
-    await tg("editMessageText", { chat_id: process.env.TELEGRAM_CHAT_ID, message_id: s.pinnedId, text: render(s.holdings, date) });
+    await tg("editMessageText", { chat_id: process.env.TELEGRAM_CHAT_ID, message_id: s.pinnedId, text: render(s) });
   }
   saveFile(s);
+}
+
+export interface Watchlist { list: Watch[]; lastAlert?: string }
+
+/** null when it can't be read: Telegram is unreachable after a redeploy. */
+export async function loadWatchlist(): Promise<Watchlist | null> {
+  await loadHoldings();
+  const s = g.__holdings;
+  return s?.loaded ? { list: s.watches ?? [], lastAlert: s.lastAlert } : null;
+}
+
+export async function saveWatchlist(w: Watchlist): Promise<void> {
+  const s = g.__holdings;
+  if (!s?.loaded) throw new Error("holdings not loaded");
+  s.watches = w.list; s.lastAlert = w.lastAlert;
+  await savePinned(s);
 }
 
 // ── understanding the owner's messages (rules, no AI, free) ──────────────────
@@ -285,6 +342,11 @@ export const HELP = [
   "• <code>התיק</code> — מצב התיק עכשיו",
   "• <code>/set</code> ואחריו שורה לכל מניה (סימול כמות מחיר) — טעינת כל התיק בבת אחת",
   "• קרן מחקה בתוך /set: <code>FUND TA125 יחידות מחיר-קנייה מחיר-היום</code> (גם DEFENSE)",
+  "",
+  "🔔 <b>מעקב אחרי ציון</b>",
+  "• <code>/watch NVDA</code> — התראה כשהציון חוצה 70 או 50, או עד 3 ימים לפני דוח",
+  "• <code>/watch</code> — הרשימה · <code>/unwatch NVDA</code> — הסרה",
+  "",
   "מניות ת״א אפשר לכתוב גם בלי .TA (למשל POLI).",
 ].join("\n");
 

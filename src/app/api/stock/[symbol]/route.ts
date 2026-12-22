@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchStock, fetchFullEnrich } from "@/lib/fetcher";
+import { ERROR_STATUS, fetchStock, fetchFullEnrich } from "@/lib/fetcher";
 import { applyScores, generateInsight, isValuePlay } from "@/lib/scoring";
 import { getStock, putStock } from "@/lib/stockCache";
 import { getSector, SECTOR_MAP, yahooSector } from "@/lib/tickers";
-import type { LookupError, ScanWeights, StockRow } from "@/lib/types";
+import type { ScanWeights, StockRow } from "@/lib/types";
 import { parseWeights } from "@/lib/types";
-
-const ERROR_STATUS: Record<LookupError, number> = { unknown_symbol: 404, rate_limited: 429, upstream: 502 };
 
 // A row counts as "fully enriched" only when it actually carries detail data.
 // An empty `quarterly: {}` is truthy but useless, and Yahoo intermittently

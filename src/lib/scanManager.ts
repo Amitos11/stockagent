@@ -32,7 +32,7 @@ interface State { scans: RawScan[]; running: Running | null; loaded: boolean }
 const SCRIPT = join(process.cwd(), "src", "scripts", "yf_fetch.py");
 const CACHE_FILE = dataPath(".scan-cache.json");
 // Bump when the shape or units of cached rows change; older files are ignored.
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 const CACHE_TTL_MS = 120 * 60 * 1000;
 const MAX_CACHED_SCANS = 2;
 
@@ -98,6 +98,7 @@ function start(symbols: string[]): Running {
   const run: Running = { symbols: new Set(symbols), rows: [], listeners: new Set(), done: null as never };
   run.done = withPythonSlot(COST.scan, () => runPythonScan(symbols, (row) => {
     row.sector = getSector(row.symbol);
+    row.asOf = new Date().toISOString();
     run.rows.push(row);
     share(row);
     for (const l of run.listeners) l(row);
@@ -108,6 +109,8 @@ function start(symbols: string[]): Running {
     // Never cache an empty or price-only scan; small scans get a lower bar.
     const min = Math.min(20, Math.max(5, Math.floor(symbols.length / 2)));
     if (run.rows.filter(hasMinData).length >= min) store(scan);
+    // Watchlist alerts, off to the side: the scan's visitors don't wait for Telegram.
+    void import("./watch").then((w) => w.checkWatches(scan.rows)).catch((e) => console.error("[watch]", e));
     return scan;
   }).finally(() => { if (state.running === run) state.running = null; });
   state.running = run;
