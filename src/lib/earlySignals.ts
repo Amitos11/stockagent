@@ -1,3 +1,4 @@
+import { oneListingEach } from "./tickers";
 import type { StockRow } from "./types";
 import { computeWeightedScore, hasMinData } from "./scoring";
 import { fundamentalQuality, healthTier } from "./signals";
@@ -29,7 +30,7 @@ export interface EarlySignal {
 
 export function findEarlySignals(rows: StockRow[], limit = 12): EarlySignal[] {
   const out: EarlySignal[] = [];
-  for (const r of rows) {
+  for (const r of oneListingEach(rows)) {
     if (r.error || !hasMinData(r) || r.qualityGrowth == null || !r.price) continue;
     if (healthTier(r).level === "risk") continue; // skip balance-sheet red flags
     const score = computeWeightedScore(r, DEFAULT_WEIGHTS);
@@ -92,9 +93,9 @@ function diversify(sorted: EarlySignal[], limit: number): EarlySignal[] {
       if ((perSignal.get(sig) ?? 0) >= PER_SIGNAL) continue;
       while (q.length) {
         const s = q.shift()!;
-        const sector = s.row.sector ?? "Other";
-        // Tel Aviv stocks all share the "TASE" label (it's a market, not a real
-        // sector), and the owner favours them — so that group gets more room.
+        // The owner favours Tel Aviv stocks: they're one group with more room,
+        // whatever their industry.
+        const sector = s.row.symbol.endsWith(".TA") ? "TASE" : s.row.sector ?? "Other";
         const cap = sector === "TASE" ? 5 : PER_SECTOR;
         if ((perSector.get(sector) ?? 0) >= cap) continue;
         picked.push(s);

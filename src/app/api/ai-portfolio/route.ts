@@ -26,6 +26,7 @@ import { z } from "zod";
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 import { getAllStocks } from "@/lib/stockCache";
+import { oneListingEach } from "@/lib/tickers";
 import { computeWeightedScore, hasMinData } from "@/lib/scoring";
 import { riskFlags, buildSectorPEMap, healthTier } from "@/lib/signals";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
@@ -95,7 +96,7 @@ const thisMonth = () => israelDate().slice(0, 7);
 
 // ── candidates: the best of every sector plus the best overall ────────────────
 function candidates(): StockRow[] {
-  const rows = getAllStocks()
+  const rows = oneListingEach(getAllStocks())
     .filter((r) => !r.error && hasMinData(r) && r.qualityGrowth != null && r.price)
     .map((r) => ({ ...r, score: computeWeightedScore(r, DEFAULT_WEIGHTS) }))
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));

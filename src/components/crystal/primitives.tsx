@@ -122,7 +122,8 @@ export function SectorChip({ sector }: { sector?: string }) {
 
 /* ── Score pill ──────────────────────────────────────────────────────────── */
 export function ScorePill({ score }: { score: number }) {
-  const c = score >= 75 ? "#34d399" : score >= 55 ? "#22d3ee" : score >= 40 ? "#fbbf24" : "#f87171";
+  // Same bands as the methodology: 70+ strong, 50–70 mixed, under 50 weak.
+  const c = score >= 70 ? "#34d399" : score >= 50 ? "#fbbf24" : "#f87171";
   return (
     <span
       className="score-pill"
@@ -135,7 +136,8 @@ export function ScorePill({ score }: { score: number }) {
 
 /* ── Score bar ───────────────────────────────────────────────────────────── */
 export function ScoreBar({ score }: { score: number }) {
-  const c = score >= 75 ? "#34d399" : score >= 55 ? "#22d3ee" : score >= 40 ? "#fbbf24" : "#f87171";
+  // Same bands as the methodology: 70+ strong, 50–70 mixed, under 50 weak.
+  const c = score >= 70 ? "#34d399" : score >= 50 ? "#fbbf24" : "#f87171";
   return (
     <span className="score-bar-track">
       <span
@@ -281,11 +283,15 @@ export function HealthDot({ stock, showLabel = false }: { stock: StockRow; showL
   );
 }
 
+/** Shown wherever a stock has no data for one of these pillars. */
+export const NO_OUTLOOK = "No analyst coverage — Outlook scored neutral";
+export const NO_SENTIMENT = "No price history — Sentiment scored neutral";
+
 /** Compact 0–100 readout for the outlook / sentiment pillars ("—" = no data). */
-export function DimPill({ value, title }: { value?: number | null; title?: string }) {
+export function DimPill({ value, title, missing }: { value?: number | null; title?: string; missing: string }) {
   const t = dimTier(value);
   if (!t || value == null) {
-    return <span className="dim-pill num none" title={`${title ?? ""}: no data`}>—</span>;
+    return <span className="dim-pill num none" title={missing} aria-label={missing}>—</span>;
   }
   return (
     <span
@@ -310,6 +316,10 @@ export const RING_PILLARS = [
   { key: "sentiment",     label: "Market sentiment", color: "#60a5fa" },
 ] as const;
 
+/** True when the pillar has no data and was scored as neutral. */
+const isNeutral = (s: StockRow, key: (typeof RING_PILLARS)[number]["key"]) =>
+  (key === "outlook" && s.qualityOutlook == null) || (key === "sentiment" && s.qualitySentiment == null);
+
 export function ScoreRing({
   stock, weights, size = 40, stroke, showNumber = true,
 }: {
@@ -327,7 +337,7 @@ export function ScoreRing({
   let offset = 0;
   const arcs = RING_PILLARS.map((p) => {
     const pts = parts[p.key];
-    if (pts == null || pts <= 0.05) return null;
+    if (pts <= 0.05) return null;
     const len = (pts / 100) * c;
     const dash = Math.max(0, len - gap);
     const el = (
@@ -343,7 +353,7 @@ export function ScoreRing({
     return el;
   });
   const label = `Score ${Math.round(parts.total)} of 100. ` + RING_PILLARS
-    .map((p) => (parts[p.key] == null ? `${p.label}: no data` : `${p.label} +${Math.round(parts[p.key] as number)}`))
+    .map((p) => `${p.label} +${Math.round(parts[p.key])}${isNeutral(stock, p.key) ? " (no data, neutral)" : ""}`)
     .join(", ");
   return (
     <span className="score-ring" role="img" aria-label={label} title={label} style={{ width: size, height: size }}>
@@ -364,12 +374,12 @@ export function RingLegend({ stock, weights }: { stock: StockRow; weights: ScanW
   return (
     <ul className="ring-legend">
       {RING_PILLARS.map((p) => {
-        const v = parts[p.key];
+        const neutral = isNeutral(stock, p.key);
         return (
-          <li key={p.key} className={v == null ? "none" : ""}>
+          <li key={p.key} className={neutral ? "none" : ""}>
             <span className="ring-legend-dot" style={{ background: p.color, boxShadow: `0 0 8px ${p.color}` }} />
             <span>{p.label}</span>
-            <span className="num ring-legend-val">{v == null ? "no data" : `+${v.toFixed(0)}`}</span>
+            <span className="num ring-legend-val">{`+${parts[p.key].toFixed(0)}${neutral ? " (neutral)" : ""}`}</span>
           </li>
         );
       })}

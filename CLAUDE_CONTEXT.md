@@ -1,6 +1,6 @@
 # StockAgent — session context
 
-A stock screener: scans 591 tickers (491 US, 100 Tel Aviv), scores each on five
+A stock screener: scans about 590 tickers (US and Tel Aviv), scores each on five
 pillars, and streams the ranking live. It also runs a personal daily agent that
 sends a Hebrew morning brief to the owner's Telegram.
 
@@ -27,7 +27,10 @@ python3 -m pip install yfinance --target=./src/scripts/_pylibs -q --upgrade; npm
 
 - Each pillar is 0–100. The weighted sum is multiplied by a financial-health factor.
 - One missing metric inside a pillar counts as neutral (0.5).
-- With no outlook or sentiment data at all, that pillar leaves the denominator.
+- No outlook or sentiment data at all: that pillar scores a neutral 50 (`outlookMissing`,
+  `sentimentMissing`). Every pillar always counts, so none can exceed its weight.
+- Bands: 70+ strong, 50–70 mixed, under 50 weak. The methodology dialog
+  (`Methodology.tsx`) explains all this to visitors: keep it in step with the code.
 - Weights live in the browser (`localStorage`). Changing them re-ranks without a new scan.
 
 ## API routes (`src/app/api`)
@@ -67,6 +70,11 @@ command ~140MB, `candles` ~58MB. So:
 - **TASE prices leave this script in shekels** (`currency: "ILS"`). Yahoo quotes
   agorot (`ILA`). Code calling Yahoo directly (`holdings.ts`, the webhook) must
   convert shares itself and leave index levels unscaled.
+- Share counts: ADRs, dual-class companies and mergers make price × reported shares
+  wrong. `_fix_share_count` switches to Yahoo's count when we're over 15% apart.
+- `/api/stock` errors carry `errorCode`: `unknown_symbol` (404), `rate_limited` (429), `upstream` (502).
+- `tickers.ts`: `SECOND_LISTING` pairs (TEVA.TA/TEVA, GOOG/GOOGL…) are scanned, since the
+  owner may hold either, but rankings go through `oneListingEach()`.
 - Some TASE companies report in USD: see `financialCurrency`.
 
 ## State

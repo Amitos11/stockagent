@@ -64,9 +64,11 @@ export interface StockRow {
   qualityGrowth?: number;
   qualityProfitability?: number;
   qualityValuation?: number;
-  // null/undefined = no data (pillar is skipped, not scored as 0)
+  // null/undefined = no data: the pillar is scored as neutral (50)
   qualityOutlook?: number | null;
   qualitySentiment?: number | null;
+  outlookMissing?: boolean;
+  sentimentMissing?: boolean;
   scoreOutlook?: number;
   scoreSentiment?: number;
   // Financial-health multiplier (0.70–1.0) applied to the composite score.
@@ -83,7 +85,11 @@ export interface StockRow {
   isValuePlay?: boolean;
   rank?: number;
   error?: string;
+  errorCode?: LookupError;
 }
+
+/** Why a single-stock lookup failed. */
+export type LookupError = "unknown_symbol" | "rate_limited" | "upstream";
 
 export interface NewsItem {
   title: string;

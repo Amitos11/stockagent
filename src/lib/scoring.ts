@@ -45,7 +45,7 @@ const avg = (xs: (number | null)[]): number | null => {
 /**
  * Future outlook (0–1) — what analysts expect from here: next-year revenue and
  * EPS growth, upside to the mean price target, and the buy/sell consensus.
- * Returns null when there's no analyst coverage (pillar is then skipped).
+ * Returns null when there's no analyst coverage (scored as neutral, see below).
  */
 export function normOutlook(row: StockRow): number | null {
   const rev = row.fwdRevenueGrowth != null ? ramp(row.fwdRevenueGrowth, 0, 0.25) : null;
@@ -121,7 +121,7 @@ export function computeWeightedScore(row: StockRow, weights: ScanWeights): numbe
 /**
  * A stock's score split into its five pillar contributions under the given
  * weights, scaled by the health factor so the parts add up to the displayed
- * score. Powers the score ring. `null` = that pillar has no data.
+ * score. Powers the score ring.
  */
 export function scoreParts(row: StockRow, weights: ScanWeights) {
   const qo = row.qualityOutlook ?? null;
@@ -135,32 +135,36 @@ export function scoreParts(row: StockRow, weights: ScanWeights) {
     growth: p.sg * hf,
     profitability: p.sp * hf,
     valuation: p.sv * hf,
-    outlook: qo != null ? p.so * hf : null,
-    sentiment: qs != null ? p.ss * hf : null,
+    outlook: p.so * hf,
+    sentiment: p.ss * hf,
     total: p.base * hf,
   };
 }
 
+/** What a stock without outlook or sentiment data gets for that pillar. */
+export const NEUTRAL_QUALITY = 50;
+
 /**
- * Weighted blend of the pillar qualities (each 0–100). The three fundamental
- * pillars always count (missing data = 0, as before). Outlook and sentiment
- * are skipped — removed from the denominator — when a stock has no data for
- * them, so a small cap without analyst coverage isn't dragged down for it.
+ * Weighted blend of the pillar qualities (each 0–100). Every pillar always
+ * counts, so no pillar can add more points than its weight. Missing outlook or
+ * sentiment scores as neutral: dropping the pillar instead would hand its
+ * weight to the others and lift stocks nobody covers above covered ones.
+ * Missing fundamentals still score 0.
  */
 function weightedParts(
   qg: number, qp: number, qv: number,
   qo: number | null, qs: number | null,
   w: ScanWeights,
 ) {
-  const wo = qo != null ? (w.outlook ?? 0) : 0;
-  const ws = qs != null ? (w.sentiment ?? 0) : 0;
+  const wo = w.outlook ?? 0;
+  const ws = w.sentiment ?? 0;
   const den = w.growth + w.profitability + w.valuation + wo + ws;
   if (den <= 0) return { base: 0, sg: 0, sp: 0, sv: 0, so: 0, ss: 0 };
   const sg = (qg * w.growth) / den;
   const sp = (qp * w.profitability) / den;
   const sv = (qv * w.valuation) / den;
-  const so = qo != null ? (qo * wo) / den : 0;
-  const ss = qs != null ? (qs * ws) / den : 0;
+  const so = ((qo ?? NEUTRAL_QUALITY) * wo) / den;
+  const ss = ((qs ?? NEUTRAL_QUALITY) * ws) / den;
   return { base: sg + sp + sv + so + ss, sg, sp, sv, so, ss };
 }
 
@@ -192,6 +196,8 @@ export function applyScores(row: StockRow, weights: ScanWeights): StockRow {
     qualityValuation: qv,
     qualityOutlook: qo,
     qualitySentiment: qs,
+    outlookMissing: qo == null,
+    sentimentMissing: qs == null,
     scoreGrowth: p.sg,
     scoreProfitability: p.sp,
     scoreValuation: p.sv,

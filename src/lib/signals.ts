@@ -10,15 +10,11 @@ export const SECTOR_COLORS: Record<string, string> = {
   Finance: "#60a5fa",
   Energy: "#f97316",
   Industrial: "#94a3b8",
-  Israel: "#60a5fa",
+  Comms: "#f472b6",
+  "Real Estate": "#fcd34d",
+  Israel: "#38bdf8",
   TASE: "#34d399",
 };
-
-export function scoreColor(score: number): string {
-  if (score >= 70) return "var(--emerald)";
-  if (score >= 45) return "var(--amber)";
-  return "var(--red)";
-}
 
 export function buildSectorPEMap(rows: StockRow[]): Record<string, number> {
   const buckets: Record<string, number[]> = {};
@@ -119,8 +115,8 @@ export function readSynthesis(s: StockRow, flags: RiskFlag[]): ReadSynthesis {
   const totalFlags = flags.length;
 
   let tone: "good" | "mixed" | "bad";
-  if (score >= 65 && severeCount === 0) tone = "good";
-  else if (score >= 40 && severeCount <= 1) tone = "mixed";
+  if (score >= 70 && severeCount === 0) tone = "good";
+  else if (score >= 50 && severeCount <= 1) tone = "mixed";
   else tone = "bad";
 
   const head =

@@ -63,7 +63,8 @@ export async function fetchStock(symbol: string): Promise<StockRow> {
     const data = await runPython("stock", symbol, 25_000) as StockRow;
     return data;
   } catch (err) {
-    return { symbol, error: `fetch failed: ${String(err).slice(0, 80)}` };
+    console.error(`[stock] ${symbol}:`, String(err).slice(0, 200));
+    return { symbol, error: "data source failed", errorCode: "upstream" };
   }
 }
 
@@ -93,6 +94,8 @@ export interface Enrichment {
   forecasts: ForwardEstimates;
   lastEarnings: EarningsHistory;
   analyst: AnalystData;
+  sector?: string;
+  industry?: string;
 }
 
 /** Detail for one stock (news, officers, quarter, estimates, analysts) in one Python call. */
@@ -106,5 +109,7 @@ export async function fetchFullEnrich(symbol: string): Promise<Enrichment> {
     forecasts:    data.forecasts    ?? {},
     lastEarnings: data.lastEarnings ?? {},
     analyst:      data.analyst      ?? {},
+    sector:       data.sector,
+    industry:     data.industry,
   };
 }

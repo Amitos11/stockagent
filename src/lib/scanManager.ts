@@ -32,7 +32,7 @@ interface State { scans: RawScan[]; running: Running | null; loaded: boolean }
 const SCRIPT = join(process.cwd(), "src", "scripts", "yf_fetch.py");
 const CACHE_FILE = dataPath(".scan-cache.json");
 // Bump when the shape or units of cached rows change; older files are ignored.
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const CACHE_TTL_MS = 120 * 60 * 1000;
 const MAX_CACHED_SCANS = 2;
 
@@ -72,7 +72,7 @@ export function scoreRow(row: StockRow, weights: ScanWeights): StockRow {
 }
 
 /** Let the per-stock routes and the daily agent see these rows. */
-const share = (row: StockRow) => putStock(scoreRow(row, DEFAULT_WEIGHTS));
+const share = (row: StockRow) => { if (!row.error) putStock(scoreRow(row, DEFAULT_WEIGHTS)); };
 
 function runPythonScan(symbols: string[], onRow: RowListener): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -97,8 +97,7 @@ function runPythonScan(symbols: string[], onRow: RowListener): Promise<void> {
 function start(symbols: string[]): Running {
   const run: Running = { symbols: new Set(symbols), rows: [], listeners: new Set(), done: null as never };
   run.done = withPythonSlot(COST.scan, () => runPythonScan(symbols, (row) => {
-    // yfinance often returns an empty sector: backfill from the local map.
-    if (!row.sector) row.sector = getSector(row.symbol);
+    row.sector = getSector(row.symbol);
     run.rows.push(row);
     share(row);
     for (const l of run.listeners) l(row);
