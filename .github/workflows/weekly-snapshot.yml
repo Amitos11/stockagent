@@ -1,0 +1,46 @@
+# Records the weekly Top 10, its prices and two index levels in
+# seed/snapshots.json, for the site's Track record section.
+#
+# Runs on Saturday, when both markets have closed for the week. GitHub may start
+# it hours late; that doesn't change Friday's closing prices.
+
+name: Weekly snapshot
+
+on:
+  schedule:
+    - cron: "17 8 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP: https://stockagent-zudp.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get this week's snapshot
+        run: |
+          curl -sS --fail-with-body --retry 3 --retry-delay 60 --retry-all-errors --max-time 300 \
+            "$APP/api/snapshot" -o "$RUNNER_TEMP/snapshot.json" || { cat "$RUNNER_TEMP/snapshot.json"; exit 1; }
+
+      - name: Check and append it
+        run: node scripts/append-snapshot.mjs "$RUNNER_TEMP/snapshot.json"
+
+      # [skip render]: a deploy would wipe the app's runtime files. The app reads
+      # the new file from GitHub instead.
+      - name: Commit
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "data: weekly Top 10 snapshot [skip render]"
+          git push

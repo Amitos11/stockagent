@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import type { StockRow, ScanWeights, CandleData } from "@/lib/types";
 import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/lib/signals";
-import { fmtPrice, fmtPct } from "@/lib/formatters";
+import { currencySymbol, fmtPrice, fmtPct, fmtNextEarnings } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
 import { otherListing } from "@/lib/tickers";
 import { WhatsNext } from "./WhatsNext";
@@ -36,7 +36,7 @@ function fmtMoney(v?: number | null, cur = "$") {
 }
 
 /* ── Candlestick canvas ───────────────────────────────────────────────────── */
-function Candles({ symbol, candles }: { symbol: string; candles: CandleData[] }) {
+function Candles({ symbol, candles, unit }: { symbol: string; candles: CandleData[]; unit: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -62,8 +62,8 @@ function Candles({ symbol, candles }: { symbol: string; candles: CandleData[] })
     }
     ctx.fillStyle = "rgba(139,145,181,0.55)";
     ctx.font = "10px 'Spline Sans Mono', monospace";
-    ctx.fillText(`$${hi.toFixed(0)}`, 6, 12);
-    ctx.fillText(`$${lo.toFixed(0)}`, 6, h - 6);
+    ctx.fillText(`${unit}${hi.toFixed(0)}`, 6, 12);
+    ctx.fillText(`${unit}${lo.toFixed(0)}`, 6, h - 6);
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let start: number | null = null;
@@ -78,8 +78,8 @@ function Candles({ symbol, candles }: { symbol: string; candles: CandleData[] })
       }
       ctx.fillStyle = "rgba(139,145,181,0.55)";
       ctx.font = "10px 'Spline Sans Mono', monospace";
-      ctx.fillText(`$${hi.toFixed(0)}`, 6, 12);
-      ctx.fillText(`$${lo.toFixed(0)}`, 6, h - 6);
+      ctx.fillText(`${unit}${hi.toFixed(0)}`, 6, 12);
+      ctx.fillText(`${unit}${lo.toFixed(0)}`, 6, h - 6);
 
       const count = Math.ceil(candles.length * progress);
       for (let i = 0; i < count; i++) {
@@ -107,7 +107,7 @@ function Candles({ symbol, candles }: { symbol: string; candles: CandleData[] })
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [candles]);
+  }, [candles, unit]);
 
   return (
     <canvas
@@ -401,7 +401,10 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
 
         <section className="drawer-sec">
           <h3 className="drawer-sec-title">Last 6 months</h3>
-          <Candles symbol={stock.symbol} candles={candles} />
+          <Candles
+            symbol={stock.symbol} candles={candles}
+            unit={currencySymbol(stock.currency || (stock.symbol.endsWith(".TA") ? "ILS" : "USD"))}
+          />
         </section>
 
         <section className="drawer-sec">
@@ -511,10 +514,12 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
             </div>
             <div className="range-ends num">
               <span>{fmtPrice(stock.fiftyTwoWeekLow, stock.symbol, stock.currency)}</span>
-              <span>Next earnings · {stock.nextEarnings ?? "TBD"}</span>
               <span>{fmtPrice(stock.fiftyTwoWeekHigh, stock.symbol, stock.currency)}</span>
             </div>
           </div>
+          <p className="next-earn">
+            Next earnings <b>{fmtNextEarnings(stock) ?? "no date yet"}</b>
+          </p>
         </section>
 
         {(() => {

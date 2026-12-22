@@ -41,7 +41,12 @@ export interface StockRow {
   dayChange?: number;
   fiftyTwoWeekHigh?: number;
   fiftyTwoWeekLow?: number;
+  /** Next report date, YYYY-MM-DD. */
   nextEarnings?: string;
+  /** Before the US market opens or after it closes. Confirmed dates only. */
+  nextEarningsTime?: "before" | "after";
+  /** false = Yahoo's estimate of the date. */
+  nextEarningsConfirmed?: boolean;
   // Market sentiment inputs (fractions, from a year of daily closes)
   momentum1m?: number;
   momentum3m?: number;

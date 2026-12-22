@@ -18,7 +18,9 @@ import { ResultsTable }    from "@/components/crystal/ResultsTable";
 import { SectorBreakdown } from "@/components/crystal/SectorBreakdown";
 import { Heatmap }         from "@/components/crystal/Heatmap";
 import { StockDrawer }     from "@/components/crystal/StockDrawer";
+import { EarningsWeek }    from "@/components/crystal/EarningsWeek";
 import { AiPortfolio }     from "@/components/crystal/AiPortfolio";
+import { TrackRecord }     from "@/components/crystal/TrackRecord";
 import { DataAsOf, Footer, Methodology } from "@/components/crystal/Methodology";
 
 const WATCHLIST_KEY = "stockagent-watchlist-v1";
@@ -272,6 +274,13 @@ export default function DashboardPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoredRows]);
 
+  // Score the open stock with the weights in use. A looked-up row arrives scored
+  // with the default weights, which used to show a different score than the table.
+  const drawerStock = useMemo(
+    () => selectedStock && { ...selectedStock, score: computeWeightedScore(selectedStock, weights) },
+    [selectedStock, weights],
+  );
+
   const tableRows =
     query                     ? searchRows :
     activeTab === "top10"     ? top10Rows :
@@ -361,6 +370,7 @@ export default function DashboardPage() {
         {liveRows.length > 0 || scanning ? (
           <>
             <MetricCards rows={liveRows} scanning={scanning} tilt />
+            {scannedAt && !scanning ? <EarningsWeek rows={liveRows} onSelect={setSelectedStock} /> : null}
             <Tabs tab={activeTab} setTab={setActiveTab} counts={tabCounts} />
             <DataAsOf scannedAt={scannedAt} scanning={scanning} onMethod={() => setShowMethod(true)} />
             {query && (activeTab === "top10" || activeTab === "value" || activeTab === "watchlist") ? (
@@ -395,19 +405,20 @@ export default function DashboardPage() {
             <p className="empty-hint">Click <strong>Run Scan</strong> to scan {COMPANY_COUNT} companies</p>
           </div>
         )}
+        <TrackRecord />
         <Footer onMethod={() => setShowMethod(true)} />
       </main>
 
       <Methodology open={showMethod} onClose={() => setShowMethod(false)} weights={weights} />
 
-      {selectedStock && (
+      {drawerStock && (
         <StockDrawer
-          stock={selectedStock}
+          stock={drawerStock}
           weights={weights}
           sectorPEMap={sectorPEMap}
           onClose={() => setSelectedStock(null)}
-          watched={watchlist.has(selectedStock.symbol)}
-          onToggleWatch={() => toggleWatch(selectedStock.symbol)}
+          watched={watchlist.has(drawerStock.symbol)}
+          onToggleWatch={() => toggleWatch(drawerStock.symbol)}
         />
       )}
     </>

@@ -539,3 +539,40 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 .method-pillars li { padding: 9px 0; border-top: 1px solid rgba(255,255,255,.07); }
 .method-pillar-head { display: flex; justify-content: space-between; gap: 12px; }
 .method-legal { margin-top: 18px; color: var(--ink); }
+
+/* ---------- earnings dates ---------- */
+.next-earn { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.next-earn b { color: var(--ink); font-weight: 600; }
+.earn-week-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.earn-week-title .num { margin-left: 6px; color: var(--muted); font-weight: 500; }
+.earn-week-list { display: flex; gap: 10px; margin-top: 10px; padding-bottom: 8px; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+.earn-week-list li { flex: none; }
+.earn-card { display: flex; align-items: center; gap: 11px; padding: 10px 13px; border-radius: 13px; background: var(--glass-bg); border: 1px solid var(--glass-brd); text-align: left; transition: border-color .2s; }
+.earn-card:hover { border-color: rgba(129,140,248,.4); }
+.earn-card-text { display: flex; flex-direction: column; gap: 2px; }
+.earn-card-when { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.earn-week-note { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- track record ---------- */
+.track { padding: 24px 26px; }
+.track-text { margin-top: 10px; max-width: 74ch; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+.track-text b { color: var(--ink); font-weight: 600; }
+.track-stats { display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 18px; list-style: none; }
+.track-stats span { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.track-stats i, .tr-tip-row i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.track-stats b { display: block; margin-top: 4px; font-size: 24px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.tr-chart { position: relative; margin-top: 16px; height: 240px; touch-action: pan-y; border-radius: 8px; }
+.tr-chart svg { display: block; }
+.tr-axis { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-tip { position: absolute; top: 14px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #14172c; border: 1px solid rgba(255,255,255,.14); font-size: 12px; color: var(--muted); pointer-events: none; white-space: nowrap; }
+.tr-tip-date { color: var(--ink); }
+.tr-tip-row { display: flex; align-items: center; gap: 7px; }
+.tr-tip-row b { color: var(--ink); font-weight: 600; }
+.track-more { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.track-more summary { cursor: pointer; padding: 4px 0; color: #a5b4fc; }
+.track-table { width: 100%; max-width: 620px; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.track-table th { padding: 6px 8px; text-align: left; font-weight: 500; color: var(--muted); }
+.track-table td { padding: 7px 8px; border-top: 1px solid rgba(255,255,255,.07); color: var(--ink); }
+.track-table th:not(:first-child), .track-table td:not(:first-child) { text-align: right; }
+.track-name { color: var(--muted); }
+.track-legal { margin-top: 18px; font-size: 12px; line-height: 1.55; color: var(--muted); }

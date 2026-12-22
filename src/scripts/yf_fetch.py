@@ -13,7 +13,7 @@ Usage:
 """
 
 import json, sys, os, time, threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 _pylibs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_pylibs")
@@ -529,7 +529,7 @@ def _momentum(price, closes: list, high52) -> dict:
 OUTLOOK_CACHE_FILE = os.path.join(os.environ.get("DATA_DIR") or _PROJECT_ROOT, ".outlook-cache.json")
 OUTLOOK_TTL_OK     = 24 * 3600
 OUTLOOK_TTL_FAIL   = 6 * 3600
-OUTLOOK_CACHE_VERSION = 3   # bump when _outlook_fetch gains fields
+OUTLOOK_CACHE_VERSION = 4   # bump when _outlook_fetch gains fields
 _outlook_cache: dict = {}
 _outlook_lock = threading.Lock()
 _outlook_loaded = False
@@ -565,6 +565,26 @@ def _qs_raw(d, k):
     return sf(v.get("raw")) if isinstance(v, dict) else sf(v)
 
 
+def _next_earnings(symbol: str, e: dict) -> dict:
+    """Next report date. The time of day is kept only for confirmed US dates:
+    for estimates, and for Tel Aviv, Yahoo fills in a placeholder hour."""
+    dates = e.get("earningsDate") or []
+    ts = _qs_raw(dates[0], "raw") if dates else None
+    if not ts:
+        return {}
+    il = symbol.endswith(".TA")
+    utc = datetime.fromtimestamp(ts, tz=timezone.utc)
+    confirmed = not e.get("isEarningsDateEstimate")
+    out = {"nextEarnings": (utc + timedelta(hours=2 if il else -5)).strftime("%Y-%m-%d"),
+           "nextEarningsConfirmed": confirmed}
+    if confirmed and not il:
+        # US session is 13:30-20:00 UTC in summer, 14:30-21:00 in winter.
+        when = "before" if utc.hour < 14 else "after" if utc.hour >= 20 else None
+        if when:
+            out["nextEarningsTime"] = when
+    return out
+
+
 def _outlook_fetch(symbol: str):
     """One quoteSummary call → forward growth estimates + targets + analyst mix."""
     global _yfdata
@@ -574,7 +594,7 @@ def _outlook_fetch(symbol: str):
             _yfdata = YfData()
         j = _yfdata.get_raw_json(
             f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}",
-            params={"modules": "earningsTrend,financialData,recommendationTrend,defaultKeyStatistics,price,summaryDetail"},
+            params={"modules": "earningsTrend,financialData,recommendationTrend,defaultKeyStatistics,price,summaryDetail,calendarEvents"},
             timeout=8,
         )
     except Exception:
@@ -619,6 +639,7 @@ def _outlook_fetch(symbol: str):
     ype = _qs_raw(r.get("summaryDetail"), "trailingPE")
     if px and ype and ype > 0:
         out["epsFromPe"] = px / ype
+    out.update(_next_earnings(symbol, (r.get("calendarEvents") or {}).get("earnings") or {}))
     rt = (r.get("recommendationTrend") or {}).get("trend") or []
     if rt:
         t0 = rt[0] or {}
@@ -684,6 +705,10 @@ def _merge_outlook(row: dict) -> dict:
     for k, v in data.items():
         if v is not None and k not in _INTERNAL_KEYS:
             row[k] = v
+    # The cache lives a day, so the date may have passed since.
+    if (row.get("nextEarnings") or "") < (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%d"):
+        for k in ("nextEarnings", "nextEarningsTime", "nextEarningsConfirmed"):
+            row.pop(k, None)
     _fix_share_count(row, data)
     eps = data.get("fwdEps")
     if row.get("forwardPE") is None and eps and eps > 0 and row.get("price"):
