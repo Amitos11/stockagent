@@ -6,7 +6,7 @@ import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/li
 import { currencySymbol, fmtPrice, fmtPct, fmtNextEarnings } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
 import { otherListing } from "@/lib/tickers";
-import { ceoLink } from "@/lib/ceo";
+import { ceoLink, companyLinkedIn } from "@/lib/linkedin";
 import { WhatsNext } from "./WhatsNext";
 
 function fmtPE(v?: number | null) { return v && v > 0 ? v.toFixed(1) : "—"; }
@@ -287,6 +287,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   }, [stock.symbol]);
 
   const listing = otherListing(stock.symbol);
+  const companyHref = companyLinkedIn(stock.name);
   const ceo = ceoLink(detail.management?.ceo, detail.name ?? stock.name);
   const close = () => { setVisible(false); setTimeout(onClose, 280); };
 
@@ -362,7 +363,23 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
                 <SectorChip sector={stock.sector} />
                 {stock.isValuePlay ? <span className="value-flag">VALUE</span> : null}
               </div>
-              <p className="drawer-name">{stock.name}</p>
+              <p className="drawer-name">
+                {stock.name}
+                {companyHref ? (
+                  <>
+                    {"\u00a0"}
+                    <a
+                      className="drawer-in" href={companyHref} target="_blank" rel="noopener"
+                      title="Search the company on LinkedIn"
+                      aria-label={`Search ${stock.name} on LinkedIn (opens in a new tab)`}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z" />
+                      </svg>
+                    </a>
+                  </>
+                ) : null}
+              </p>
               {listing ? <p className="drawer-listing">{listing}</p> : null}
               {ceo ? (
                 <p className="drawer-ceo">

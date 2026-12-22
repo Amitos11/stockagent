@@ -34,11 +34,23 @@ function searchName(name: string): string {
   return (full.length === 3 && !PARTICLE.test(full[1]) ? [full[0], full[2]] : full).join(" ");
 }
 
+/** Company name without a leading "The", years in brackets or legal suffixes. */
+function companyName(company?: string): string {
+  return stripEnd((company ?? "").replace(/^the /i, "").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim(), LEGAL_FORM);
+}
+
+/** LinkedIn company search; null without a company name. */
+export function companyLinkedIn(company?: string): string | null {
+  // Bank Leumi's page does not carry the "le-Israel" of its legal name.
+  const firm = companyName(company).replace(/ le-Israel$/i, "");
+  return firm ? `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(firm)}` : null;
+}
+
 /** CEO name, label and LinkedIn people search; null when Yahoo has no CEO. */
 export function ceoLink(ceo: Officer | null | undefined, company?: string) {
   const name = personName(ceo?.name ?? "");
   if (!name) return null;
-  const firm = stripEnd((company ?? "").replace(/^the /i, "").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim(), LEGAL_FORM);
+  const firm = companyName(company);
   const keywords = encodeURIComponent(`${searchName(name)} ${firm}`.trim());
   return {
     name,
