@@ -272,6 +272,13 @@ export default function DashboardPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoredRows]);
 
+  // Score the open stock with the weights in use. A looked-up row arrives scored
+  // with the default weights, which used to show a different score than the table.
+  const drawerStock = useMemo(
+    () => selectedStock && { ...selectedStock, score: computeWeightedScore(selectedStock, weights) },
+    [selectedStock, weights],
+  );
+
   const tableRows =
     query                     ? searchRows :
     activeTab === "top10"     ? top10Rows :
@@ -400,14 +407,14 @@ export default function DashboardPage() {
 
       <Methodology open={showMethod} onClose={() => setShowMethod(false)} weights={weights} />
 
-      {selectedStock && (
+      {drawerStock && (
         <StockDrawer
-          stock={selectedStock}
+          stock={drawerStock}
           weights={weights}
           sectorPEMap={sectorPEMap}
           onClose={() => setSelectedStock(null)}
-          watched={watchlist.has(selectedStock.symbol)}
-          onToggleWatch={() => toggleWatch(selectedStock.symbol)}
+          watched={watchlist.has(drawerStock.symbol)}
+          onToggleWatch={() => toggleWatch(drawerStock.symbol)}
         />
       )}
     </>
