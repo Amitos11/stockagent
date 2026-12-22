@@ -14,6 +14,10 @@ const cache = (g.__scoreCache ??= new Map<string, StockRow>());
 const isFresh = (r?: StockRow | null): r is StockRow =>
   !!r && !r.error && !!r.asOf && Date.now() - Date.parse(r.asOf) < TTL_MS;
 
+/** A P/E alone isn't enough: funds have one, and nothing else to score. */
+export const isScored = (r: StockRow) =>
+  hasMinData(r) && [r.revenueGrowth, r.earningsGrowth, r.operatingMargin, r.profitMargin, r.roe].some((v) => v != null);
+
 const scored = (r: StockRow): StockRow => (hasMinData(r) ? applyScores(r, DEFAULT_WEIGHTS) : r);
 
 /** A row under 30 minutes old, from here or from a recent scan. */

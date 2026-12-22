@@ -4,8 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { ERROR_STATUS } from "@/lib/fetcher";
-import { hasMinData } from "@/lib/scoring";
-import { cachedScore, lookupScore } from "@/lib/score";
+import { cachedScore, isScored, lookupScore } from "@/lib/score";
 import type { StockRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +36,7 @@ const r1 = (v?: number | null) => (v == null ? null : Math.round(v * 10) / 10);
 const r4 = (v?: number | null) => (v == null ? null : Math.round(v * 1e4) / 1e4);
 
 function toJson(r: StockRow) {
-  const ok = hasMinData(r);
+  const ok = isScored(r);
   return {
     symbol: r.symbol,
     name: r.name ?? null,
