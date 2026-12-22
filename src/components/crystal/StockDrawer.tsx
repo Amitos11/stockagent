@@ -499,6 +499,11 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
               </div>
             ))}
           </div>
+          {detail.oneOffGains ? (
+            <p className="pillar-note">
+              P/E leaves out {fmtMoney(detail.oneOffGains, cur)} of one-off gains in the past year&apos;s profit, so it can be higher than on other sites.
+            </p>
+          ) : null}
           <div className="range-52">
             <span className="stat-k">52-week range</span>
             <div className="range-track">

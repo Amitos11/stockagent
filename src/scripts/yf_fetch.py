@@ -226,6 +226,29 @@ def _convert(amount, from_ccy: str, to_ccy: str):
     return amount / r_from * r_to
 
 
+def _one_off_gains(net: dict, normalized: dict) -> float:
+    """
+    One-off gains in the last four quarters (selling a business, revaluing a
+    stake), or 0. They'd make a P/E look cheap on profit that won't repeat:
+    Formula Systems showed 3 instead of ~19 after a sale.
+
+    Yahoo's "normalized" income leaves them out, but it also mislabels income
+    that comes back every quarter (CME). So a gain counts only if it isn't
+    spread evenly over the year. One-off losses are left in: profit is never
+    adjusted upwards.
+    """
+    if not net or not normalized:
+        return 0.0
+    gaps = [(net[d] or 0) - normalized[d] for d in sorted(net)[-4:] if normalized.get(d) is not None]
+    total = sum(gaps)
+    ttm = sum(net[d] or 0 for d in sorted(net)[-4:])
+    if total <= 0 or total < 0.05 * abs(ttm):
+        return 0.0
+    if len(gaps) == 4 and max(gaps) < 0.4 * total:
+        return 0.0
+    return total
+
+
 def _yoy_growth(seq):
     """Year-over-year growth from a quarterly series (latest vs 4 quarters back)."""
     if seq and len(seq) >= 5:
@@ -297,6 +320,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "quarterlyCurrentAssets",
             "quarterlyCurrentLiabilities",
             "quarterlyNetIncome",
+            "quarterlyNormalizedIncome",
             "quarterlyDilutedEPS",
             # Late-2026 Yahoo change: trailingPeRatio / trailingMarketCap /
             # TotalRevenue / EBITDA stopped being returned on this endpoint.
@@ -325,6 +349,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
 
         values = {}
         series = {}
+        by_date = {}
         fin_ccy = None
         SERIES_KEYS = {"quarterlyNetIncome", "quarterlyDilutedEPS", "quarterlyOperatingIncome"}
         q_date = None
@@ -335,6 +360,9 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
                         values[key] = _raw_reported(item, key)
                         if key in SERIES_KEYS:
                             series[key] = _series_reported(item, key)
+                        if key in ("quarterlyNetIncome", "quarterlyNormalizedIncome"):
+                            by_date[key] = {v.get("asOfDate"): sf((v.get("reportedValue") or {}).get("raw"))
+                                            for v in (item.get(key) or []) if v}
                         if fin_ccy is None and key in ("trailingNetIncome", "trailingOperatingRevenue"):
                             fin_ccy = _currency_reported(item, key)
                         if key in ("quarterlyOperatingRevenue", "quarterlyTotalRevenue"):
@@ -365,13 +393,16 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             disp_ccy = "ILS" if price_ccy == "ILA" else price_ccy
             mc = _convert(price, price_ccy, disp_ccy) * shares if price else None
 
-        # Live trailing P/E = (price in reporting currency × shares) / TTM net income.
+        # Live trailing P/E = (price in reporting currency × shares) / TTM net income,
+        # not counting one-off gains. Gains only: no profit left → no P/E.
+        one_off = _one_off_gains(by_date.get("quarterlyNetIncome"), by_date.get("quarterlyNormalizedIncome"))
+        core_income = net_income - one_off if net_income is not None else None
         pe = values.get("trailingPeRatio")
-        if pe is None and shares and net_income and net_income > 0:
+        if pe is None and shares and core_income and core_income > 0:
             px_fin = _convert(price, price_ccy, fin_ccy)
             if px_fin:
-                pe = px_fin * shares / net_income
-        if pe is None and net_income and net_income > 0:
+                pe = px_fin * shares / core_income
+        if pe is None and not one_off and net_income and net_income > 0:
             pe = values.get("quarterlyPeRatio")  # stale (quarter-end) but better than nothing
         if pe is not None and (pe <= 0 or pe > 2000):
             pe = None
@@ -430,6 +461,7 @@ def _yf_timeseries_fetch(symbol: str) -> dict:
             "grossProfits":     values.get("trailingGrossProfit"),
             "ebitda":           ebitda,
             "netIncomeTTM":     net_income,
+            "oneOffGains":      one_off or None,
             "opIncomeTTM":      op_income,
             "targetMeanPrice":  None,
             "targetHighPrice":  sf((meta or {}).get("fiftyTwoWeekHigh")),
@@ -635,7 +667,7 @@ def _fix_share_count(row: dict, data: dict) -> None:
     pe = row.get("peRatio")
     if pe:
         pe = pe * cap / mc
-        eps = data.get("epsFromPe")
+        eps = None if row.get("oneOffGains") else data.get("epsFromPe")
         # After a merger the profit is still the old company's; Yahoo adjusts for it.
         if eps and 1 / 3 < (price / eps) / pe < 3:
             pe = price / eps

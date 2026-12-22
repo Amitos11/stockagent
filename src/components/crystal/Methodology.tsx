@@ -35,7 +35,7 @@ const PILLARS: { key: keyof ScanWeights; name: string; color: string; text: stri
   { key: "profitability", name: "Profitability", color: "#a78bfa",
     text: "Operating margin and return on equity. Full marks at 25% for each." },
   { key: "valuation", name: "Valuation", color: "#fbbf24",
-    text: "Trailing P/E. Full marks at 10 or less, half at 20, close to zero from 40. A company without a profit gets 0." },
+    text: "Trailing P/E. Full marks at 10 or less, half at 20, close to zero from 40. A company without a profit gets 0. One-off gains, such as selling a business, don't count as profit." },
   { key: "outlook", name: "Future outlook", color: "#f472b6",
     text: "What analysts expect: next-year revenue and earnings growth, upside to their price target, and their buy or sell rating." },
   { key: "sentiment", name: "Market sentiment", color: "#60a5fa",
