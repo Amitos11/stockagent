@@ -5,6 +5,7 @@
 
 import { execFile } from "child_process";
 import { join } from "path";
+import { COST, withPythonSlot } from "./pythonPool";
 import type {
   StockRow, NewsItem, Management, QuarterlyData,
   ForwardEstimates, EarningsHistory, CandleData, AnalystData,
@@ -15,7 +16,22 @@ import type {
 const SCRIPT = join(process.cwd(), "src", "scripts", "yf_fetch.py");
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 
+// Identical calls made while one is running share its result.
+const inFlight = new Map<string, Promise<unknown>>();
+
 function runPython(cmd: string, arg: string, timeoutMs = 30_000): Promise<unknown> {
+  const key = `${cmd} ${arg}`;
+  let job = inFlight.get(key);
+  if (!job) {
+    const cost = cmd === "candles" ? COST.light : COST.yfinance;
+    job = withPythonSlot(cost, () => execPython(cmd, arg, timeoutMs))
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, job);
+  }
+  return job;
+}
+
+function execPython(cmd: string, arg: string, timeoutMs: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
     execFile(
       PYTHON,
@@ -70,71 +86,25 @@ export async function fetchEarningsBatch(symbols: string[]): Promise<Record<stri
   }
 }
 
-export async function fetchNews(symbol: string): Promise<NewsItem[]> {
-  try {
-    const data = await runPython("news", symbol, 15_000) as NewsItem[];
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Returns management + quarterly + forward estimates + last earnings + analyst */
-async function fetchEnrich(symbol: string): Promise<{
-  management: Management;
-  quarterly: QuarterlyData;
-  forecasts: ForwardEstimates;
-  lastEarnings: EarningsHistory;
-  analyst: AnalystData;
-}> {
-  try {
-    const data = await runPython("enrich", symbol, 30_000) as {
-      management?: Management;
-      quarterly?: QuarterlyData;
-      forecasts?: ForwardEstimates;
-      lastEarnings?: EarningsHistory;
-      analyst?: AnalystData;
-    };
-    return {
-      management:  data.management  ?? {},
-      quarterly:   data.quarterly   ?? {},
-      forecasts:   data.forecasts   ?? {},
-      lastEarnings: data.lastEarnings ?? {},
-      analyst:     data.analyst     ?? {},
-    };
-  } catch {
-    return { management: {}, quarterly: {}, forecasts: {}, lastEarnings: {}, analyst: {} };
-  }
-}
-
-export async function fetchManagement(symbol: string): Promise<Management> {
-  return (await fetchEnrich(symbol)).management;
-}
-
-export async function fetchQuarterly(symbol: string): Promise<QuarterlyData> {
-  return (await fetchEnrich(symbol)).quarterly;
-}
-
-export async function fetchForwardEstimates(symbol: string): Promise<ForwardEstimates> {
-  return (await fetchEnrich(symbol)).forecasts;
-}
-
-export async function fetchEarningsHistory(symbol: string): Promise<EarningsHistory> {
-  return (await fetchEnrich(symbol)).lastEarnings;
-}
-
-/** Full enrichment in one Python call (used by Top 10) */
-export async function fetchFullEnrich(symbol: string): Promise<{
+export interface Enrichment {
   news: NewsItem[];
   management: Management;
   quarterly: QuarterlyData;
   forecasts: ForwardEstimates;
   lastEarnings: EarningsHistory;
   analyst: AnalystData;
-}> {
-  const [news, enrich] = await Promise.all([
-    fetchNews(symbol),
-    fetchEnrich(symbol),
-  ]);
-  return { news, ...enrich };
+}
+
+/** Detail for one stock (news, officers, quarter, estimates, analysts) in one Python call. */
+export async function fetchFullEnrich(symbol: string): Promise<Enrichment> {
+  let data: Partial<Enrichment> = {};
+  try { data = await runPython("enrich", symbol, 40_000) as Partial<Enrichment>; } catch { /* all empty */ }
+  return {
+    news:         data.news         ?? [],
+    management:   data.management   ?? {},
+    quarterly:    data.quarterly    ?? {},
+    forecasts:    data.forecasts    ?? {},
+    lastEarnings: data.lastEarnings ?? {},
+    analyst:      data.analyst      ?? {},
+  };
 }

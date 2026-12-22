@@ -5,6 +5,7 @@ import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
 import { buildSectorPEMap } from "@/lib/signals";
+import { downloadCsv } from "@/lib/csv";
 import { ALL_TICKERS, BUFFETT_QUOTES } from "@/lib/tickers";
 
 import { Hero }            from "@/components/crystal/Hero";
@@ -30,21 +31,27 @@ function saveWatchlist(s: Set<string>) {
   localStorage.setItem(WATCHLIST_KEY, JSON.stringify([...s]));
 }
 
+const WEIGHTS_KEY = "stockagent-weights-v1";
+
+/** Saved weights, or null when there are none or they don't form a valid 100%. */
+function loadWeights(): ScanWeights | null {
+  try {
+    const w = JSON.parse(localStorage.getItem(WEIGHTS_KEY) ?? "null") as ScanWeights | null;
+    const keys = Object.keys(DEFAULT_WEIGHTS) as (keyof ScanWeights)[];
+    if (!w || !keys.every((k) => Number.isFinite(w[k]) && w[k] >= 0)) return null;
+    return keys.reduce((s, k) => s + w[k], 0) === 100 ? w : null;
+  } catch { return null; }
+}
+
 function exportCsv(rows: StockRow[]) {
-  const headers = ["Symbol","Name","Sector","Score","Price","Day%","P/E","RevGrowth%","OpMargin%","MarketCap"];
-  const lines = rows.map((r) => [
-    r.symbol, r.name ?? "", r.sector ?? "", (r.score ?? 0).toFixed(1),
-    (r.price ?? "").toString(), (r.dayChange ?? "").toString(),
-    (r.peRatio ?? "").toString(),
-    r.revenueGrowth != null ? (r.revenueGrowth * 100).toFixed(1) : "",
-    r.operatingMargin != null ? (r.operatingMargin * 100).toFixed(1) : "",
-    (r.marketCap ?? "").toString(),
-  ].join(","));
-  const csv = [headers.join(","), ...lines].join("\n");
-  const a = document.createElement("a");
-  a.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
-  a.download = `stockagent-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
+  const pct = (v?: number | null) => (v != null ? (v * 100).toFixed(1) : "");
+  downloadCsv(`stockagent-${new Date().toISOString().slice(0, 10)}.csv`, [
+    ["Symbol", "Name", "Sector", "Score", "Price", "Currency", "Day%", "P/E", "RevGrowth%", "OpMargin%", "MarketCap"],
+    ...rows.map((r) => [
+      r.symbol, r.name, r.sector, (r.score ?? 0).toFixed(1), r.price, r.currency, r.dayChange,
+      r.peRatio, pct(r.revenueGrowth), pct(r.operatingMargin), r.marketCap,
+    ]),
+  ]);
 }
 
 export default function DashboardPage() {
@@ -60,12 +67,21 @@ export default function DashboardPage() {
   const [search, setSearch]               = useState("");
   const [heroCollapsed, setHeroCollapsed] = useState(false);
   const [watchlist, setWatchlist]         = useState<Set<string>>(new Set());
-  const [weights, setWeights]             = useState<ScanWeights>(DEFAULT_WEIGHTS);
+  const [weights, setWeightsState]        = useState<ScanWeights>(DEFAULT_WEIGHTS);
   const [analyzing, setAnalyzing]         = useState(false);
   const [analyzeError, setAnalyzeError]   = useState("");
   const [earningsMap, setEarningsMap]     = useState<Record<string, EarningsHistory>>({});
 
-  useEffect(() => { setWatchlist(loadWatchlist()); }, []);
+  useEffect(() => {
+    setWatchlist(loadWatchlist());
+    const saved = loadWeights();
+    if (saved) setWeightsState(saved);
+  }, []);
+
+  const setWeights = useCallback((w: ScanWeights) => {
+    setWeightsState(w);
+    try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* private mode */ }
+  }, []);
 
   const dailyQuote = useMemo((): [string, string] | null => {
     const day = new Date().getDate();
@@ -124,8 +140,8 @@ export default function DashboardPage() {
         // full ranked payload and no preceding stock events. Hydrate the table
         // from it, otherwise repeat scans of the same weights/size show nothing.
         if (accumulated.length === 0 && data) {
-          const result = data as { valid?: StockRow[]; allRows?: StockRow[] };
-          const rows = result.valid ?? result.allRows ?? [];
+          const result = data as { valid?: StockRow[] };
+          const rows = result.valid ?? [];
           if (rows.length) {
             accumulated.push(...rows);
             setPartialRows([...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)));
@@ -174,6 +190,26 @@ export default function DashboardPage() {
       setAnalyzing(false);
     }
   }, [analyzing, weights]);
+
+  // Deep link: ?ticker=NVDA opens that stock straight away, no scan needed.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current) return;
+    deepLinked.current = true;
+    const t = new URLSearchParams(window.location.search).get("ticker")?.trim() ?? "";
+    if (/^[A-Za-z0-9.\-]{1,12}$/.test(t)) void analyzeTicker(t);
+  }, [analyzeTicker]);
+
+  // Keep the URL in step with the open drawer so it can be shared.
+  const openSymbol = selectedStock?.symbol;
+  const hadOpen = useRef(false);
+  useEffect(() => {
+    if (!openSymbol && !hadOpen.current) return; // nothing opened yet: leave a pending link alone
+    hadOpen.current = true;
+    const url = new URL(window.location.href);
+    if (openSymbol) url.searchParams.set("ticker", openSymbol); else url.searchParams.delete("ticker");
+    window.history.replaceState(window.history.state, "", url);
+  }, [openSymbol]);
 
   // Re-rank instantly when weights change — no server round-trip
   const liveRows = useMemo(() => {
@@ -258,10 +294,10 @@ export default function DashboardPage() {
   // so repeated scans or visitors don't add cost.
   const portfolioChecked = useRef(false);
   useEffect(() => {
-    if (scanning || !partialRows.length || portfolioChecked.current) return;
+    if (scanning || progress < 1 || portfolioChecked.current) return;
     portfolioChecked.current = true;
     fetch("/api/ai-portfolio?auto=1", { method: "POST" }).catch(() => { /* best effort */ });
-  }, [scanning, partialRows.length]);
+  }, [scanning, progress]);
 
   const emptyHint =
     !liveRows.length && !scanning          ? "Run a scan to see results" :

@@ -2,12 +2,12 @@ import type { StockRow } from "./types";
 
 // Keys match the SectorKey values produced by getSector() in tickers.ts.
 export const SECTOR_COLORS: Record<string, string> = {
-  Tech: "#6366f1",
-  Semis: "#8b5cf6",
+  Tech: "#818cf8",
+  Semis: "#a78bfa",
   Software: "#22d3ee",
   Healthcare: "#10b981",
   Consumer: "#f59e0b",
-  Finance: "#3b82f6",
+  Finance: "#60a5fa",
   Energy: "#f97316",
   Industrial: "#94a3b8",
   Israel: "#60a5fa",
@@ -163,7 +163,7 @@ export function readSynthesis(s: StockRow, flags: RiskFlag[]): ReadSynthesis {
 
   const body = `${revStr}; ${omStr}; ${peStr}.${totalFlags > 0 ? ` Watch: ${flags.map((f) => f.label.toLowerCase()).join(", ")}.` : ""}`;
 
-  return { head, tone, body };
+  return { head, tone, body: body[0].toUpperCase() + body.slice(1) };
 }
 
 export function aiInsightTemplate(s: StockRow): string {

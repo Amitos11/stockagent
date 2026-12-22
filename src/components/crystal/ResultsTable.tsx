@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { StockRow, EarningsHistory, ScanWeights } from "@/lib/types";
 import { fmtPrice, fmtPct } from "@/lib/formatters";
-import { WatchStar, SectorChip, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing } from "./primitives";
+import { WatchStar, SectorChip, DayChange, TrendArrow, RiskBadge, HealthDot, CompanyLogo, DimPill, ScoreRing, TableScroll } from "./primitives";
 
 /** Beat / missed last quarter's EPS estimate. undefined = not loaded yet. */
 function EarningsMark({ e }: { e?: EarningsHistory }) {
@@ -130,7 +130,8 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
   const displayRows = useMemo(() => sortRows(rows, sort), [rows, sort]);
 
   return (
-    <div className="table-wrap glass depth-2">
+    <div className="glass depth-2">
+      <TableScroll>
       <table className="results-table">
         <thead>
           <tr>
@@ -201,6 +202,7 @@ export function ResultsTable({ rows, weights, onSelect, scanning, newest, watchl
           ))}
         </tbody>
       </table>
+      </TableScroll>
       {rows.length === 0 && emptyHint ? (
         <div className="table-empty">{emptyHint}</div>
       ) : null}

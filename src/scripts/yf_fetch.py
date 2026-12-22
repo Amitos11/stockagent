@@ -24,7 +24,15 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import requests
-import yfinance as yf
+
+
+class _LazyYf:
+    """Import yfinance (and pandas) on first use: ~90MB that candles don't need."""
+    def __getattr__(self, name):
+        import yfinance
+        return getattr(yfinance, name)
+
+yf = _LazyYf()
 
 FMP_KEY = os.environ.get("FMP_API_KEY", "")
 
@@ -790,7 +798,7 @@ def fetch_stock(symbol: str) -> dict:
             _save_outlook_cache()
         except Exception:
             pass
-    return row
+    return _to_shekels(row)
 
 
 def _fetch_stock_inner(symbol: str) -> dict:
@@ -814,8 +822,24 @@ def _fetch_stock_inner(symbol: str) -> dict:
     return deep
 
 
+_PRICE_FIELDS = ("price", "fiftyTwoWeekHigh", "fiftyTwoWeekLow",
+                 "targetMeanPrice", "targetHighPrice", "targetLowPrice")
+
+
+def _to_shekels(row: dict) -> dict:
+    """Yahoo quotes TASE shares in agorot (ILA). Everything leaving this script
+    is in shekels, so price, targets, 52-week range and market cap share a unit.
+    Runs last: P/E and forward P/E above still convert from ILA themselves."""
+    if row.get("currency") == "ILA":
+        for k in _PRICE_FIELDS:
+            if row.get(k) is not None:
+                row[k] = round(row[k] / 100, 4)
+        row["currency"] = "ILS"
+    return row
+
+
 def _emit(row: dict) -> None:
-    print(json.dumps(_merge_outlook(row)), flush=True)
+    print(json.dumps(_to_shekels(_merge_outlook(row))), flush=True)
 
 
 def stream_parallel(symbols: list, max_workers: int = 8) -> None:
@@ -958,6 +982,7 @@ def fetch_candles(symbol: str) -> list:
         highs  = quote.get("high")  or []
         lows   = quote.get("low")   or []
         closes = quote.get("close") or []
+        div = 100 if (res.get("meta") or {}).get("currency") == "ILA" else 1  # agorot
         candles = []
         for i, ut in enumerate(stamps):
             try:
@@ -969,8 +994,8 @@ def fetch_candles(symbol: str) -> list:
             day = datetime.fromtimestamp(ut, tz=timezone.utc).strftime("%Y-%m-%d")
             candles.append({
                 "time": day,
-                "open": round(float(o), 4), "high": round(float(h), 4),
-                "low":  round(float(lo), 4), "close": round(float(c), 4),
+                "open": round(float(o) / div, 4), "high": round(float(h) / div, 4),
+                "low":  round(float(lo) / div, 4), "close": round(float(c) / div, 4),
             })
         return candles
     except Exception as e:
@@ -1043,6 +1068,15 @@ def fetch_news(symbol: str) -> list:
 # ── enrich (yfinance deep-dive for single stock detail page) ──────────────────
 
 def fetch_enrich(symbol: str) -> dict:
+    # News comes from a separate Yahoo call; fetch it alongside, in this process.
+    with ThreadPoolExecutor(max_workers=1) as ex:
+        news = ex.submit(fetch_news, symbol)
+        out = _enrich_detail(symbol)
+        out["news"] = news.result()
+    return out
+
+
+def _enrich_detail(symbol: str) -> dict:
     out = {}
     try:
         ticker = yf.Ticker(symbol)
@@ -1070,10 +1104,15 @@ def fetch_enrich(symbol: str) -> dict:
         out["management"] = {"ceo": ceo, "cfo": cfo}
 
         # Analyst price targets + recommendation (from quoteSummary via .info).
+        # TASE targets come in agorot, like prices.
+        agorot = (info.get("currency") or ("ILA" if symbol.endswith(".TA") else "")) == "ILA"
+        def _target(key):
+            v = sf(info.get(key))
+            return round(v / 100, 4) if (v is not None and agorot) else v
         out["analyst"] = {
-            "targetMean":         sf(info.get("targetMeanPrice")),
-            "targetHigh":         sf(info.get("targetHighPrice")),
-            "targetLow":          sf(info.get("targetLowPrice")),
+            "targetMean":         _target("targetMeanPrice"),
+            "targetHigh":         _target("targetHighPrice"),
+            "targetLow":          _target("targetLowPrice"),
             "numAnalysts":        info.get("numberOfAnalystOpinions"),
             "recommendationKey":  info.get("recommendationKey") or "",
             "recommendationMean": sf(info.get("recommendationMean")),

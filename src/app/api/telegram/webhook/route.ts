@@ -30,15 +30,16 @@ async function ensureScanData(): Promise<StockRow[]> {
   return rows;
 }
 
-/** Today's price for one symbol, for telling shekels from agorot. */
+/** Today's price for one symbol (TASE shares in shekels, index levels as is). */
 async function quickRow(symbol: string): Promise<StockRow | null> {
   const cached = getStock(symbol);
   if (cached?.price) return cached;
   try {
     const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
       { headers: { "User-Agent": "Mozilla/5.0" } });
-    const j = (await r.json()) as { chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } };
-    const price = j.chart?.result?.[0]?.meta?.regularMarketPrice;
+    const j = (await r.json()) as { chart?: { result?: { meta?: { regularMarketPrice?: number; currency?: string } }[] } };
+    const meta = j.chart?.result?.[0]?.meta;
+    const price = meta?.regularMarketPrice && meta.currency === "ILA" ? meta.regularMarketPrice / 100 : meta?.regularMarketPrice;
     return price ? ({ symbol, price } as StockRow) : null;
   } catch { return null; }
 }

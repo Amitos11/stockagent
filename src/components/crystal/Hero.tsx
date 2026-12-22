@@ -15,12 +15,12 @@ export function Hero({ collapsed, quote, glow = 1 }: Props) {
         <p className="hero-kicker">LIVE MARKET SCREENER · US + TASE</p>
         <h1 className="hero-title">
           Five hundred stocks.<br />
-          <span className="hero-title-grad">Three dials.</span><br />
+          <span className="hero-title-grad">Five dials.</span><br />
           One ranked view.
         </h1>
         <p className="hero-sub">
           StockAgent scans US large-caps and Israeli equities, scores each one on growth,
-          profitability and valuation — weighted your way — and streams the ranking in live.
+          profitability, valuation, future outlook and market sentiment — weighted your way — and streams the ranking in live.
         </p>
         {quote ? (
           <figure className="hero-quote">

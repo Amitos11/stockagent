@@ -49,6 +49,35 @@ export function TiltCard({ children, className = "", style, disabled, onClick }:
   );
 }
 
+/* ── Horizontally scrolling table card ───────────────────────────────────────
+   Shows a shadow on whichever edge still has columns hidden behind it. */
+export function TableScroll({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const left = el.scrollLeft > 4;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => { el.removeEventListener("scroll", update); ro.disconnect(); };
+  }, []);
+
+  return (
+    <div className={`table-scroll${edges.left ? " more-left" : ""}${edges.right ? " more-right" : ""} ${className}`}>
+      <div className="table-wrap" ref={ref}>{children}</div>
+    </div>
+  );
+}
+
 /* ── Company logo (FMP image-stock, no API key needed) ───────────────────── */
 export function CompanyLogo({ symbol, sector, size = 26 }: { symbol: string; sector?: string; size?: number }) {
   const [failed, setFailed] = useState(false);
@@ -214,7 +243,7 @@ export function RiskBadge({
       className="risk-badge"
       style={{ color: c, borderColor: c + "45", background: c + "12" }}
       tabIndex={0}
-      aria-label={`${flags.length} risk flags`}
+      aria-label={`${flags.length} risk flag${flags.length === 1 ? "" : "s"}`}
     >
       <svg width="9" height="11" viewBox="0 0 9 11" fill="currentColor">
         <path d="M0.5 0.5h1v10h-1zM2 1h6.5l-1.8 2.2L8.5 5.5H2z" />

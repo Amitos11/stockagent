@@ -25,7 +25,7 @@ const splineMono = Spline_Sans_Mono({
 
 export const metadata: Metadata = {
   title: "StockAgent — Crystal Markets",
-  description: "Live market screener — scan US & Israeli stocks, weighted by growth, profitability and valuation.",
+  description: "Live market screener — scan US & Israeli stocks, weighted by growth, profitability, valuation, future outlook and market sentiment.",
 };
 
 export default function RootLayout({
