@@ -12,7 +12,7 @@ Usage:
   python yf_fetch.py enrich       <SYMBOL>
 """
 
-import json, sys, os, time, threading
+import re, json, sys, os, time, threading
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -1171,6 +1171,17 @@ def fetch_enrich(symbol: str) -> dict:
     return out
 
 
+# Titles that mention the CEO role without holding it for the whole company:
+# deputies, former CEOs, advisors "to the CEO", and "CEO of <a subsidiary>".
+_NOT_COMPANY_CEO = re.compile(
+    r"\b(deputy|former|incoming)\b|\bto (the )?(ceo|chief executive)|(\bceo|chief executive officer) of\b")
+
+
+def _is_company_ceo(title: str) -> bool:
+    """`title` is lower-case."""
+    return bool(re.search(r"\bceo\b|chief executive", title)) and not _NOT_COMPANY_CEO.search(title)
+
+
 def _enrich_detail(symbol: str) -> dict:
     out = {}
     try:
@@ -1195,7 +1206,7 @@ def _enrich_detail(symbol: str) -> dict:
             if not isinstance(o, dict): continue
             t = (o.get("title") or "").lower()
             rec = {"name": o.get("name",""), "title": o.get("title",""), "age": o.get("age")}
-            if not ceo and ("ceo" in t or "chief executive" in t): ceo = rec
+            if not ceo and _is_company_ceo(t): ceo = rec
             elif not cfo and ("cfo" in t or "chief financial" in t): cfo = rec
         out["management"] = {"ceo": ceo, "cfo": cfo}
 

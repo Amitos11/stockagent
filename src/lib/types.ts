@@ -109,8 +109,8 @@ export interface NewsItem {
 }
 
 export interface Management {
-  ceo?: Officer;
-  cfo?: Officer;
+  ceo?: Officer | null;
+  cfo?: Officer | null;
 }
 
 export interface Officer {
