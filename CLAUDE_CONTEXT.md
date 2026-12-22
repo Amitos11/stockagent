@@ -41,6 +41,8 @@ python3 -m pip install yfinance --target=./src/scripts/_pylibs -q --upgrade; npm
 | `GET stock/[symbol]` | One stock with news, analysts, estimates and latest quarter |
 | `GET candles/[symbol]` | Six months of daily candles |
 | `GET earnings?symbols=` | Last-quarter EPS beat/miss, up to 40 symbols |
+| `GET snapshot` | This week's Top 10, prices and index levels, for the weekly GitHub job. Saves nothing |
+| `GET track-record` | Cumulative return of the weekly baskets against the S&P 500 and TA-125 |
 | `whats-next` | On-demand OpenAI web research for one company (daily cap, 7-day cache) |
 | `ai-portfolio` | Monthly AI model portfolio; `POST ?auto=1` builds only if the month has none |
 | `daily-brief` | `POST` sends the morning brief, once a day, from 09:00 Israel time |
@@ -74,6 +76,8 @@ command ~140MB, `candles` ~58MB. So:
   figures, not ones that return every quarter. ROE, margins and growth still include them.
 - Share counts: ADRs, dual-class companies and mergers make price × reported shares
   wrong. `_fix_share_count` switches to Yahoo's count when we're over 15% apart.
+- Next earnings dates come with the analyst call (`_next_earnings`). Most are Yahoo's
+  estimates (`nextEarningsConfirmed: false`) and are labelled so.
 - `/api/stock` errors carry `errorCode`: `unknown_symbol` (404), `rate_limited` (429), `upstream` (502).
 - `tickers.ts`: `SECOND_LISTING` pairs (TEVA.TA/TEVA, GOOG/GOOGL…) are scanned, since the
   owner may hold either, but rankings go through `oneListingEach()`.
@@ -86,10 +90,18 @@ command ~140MB, `candles` ~58MB. So:
   pinned Telegram message; the month's portfolio survives in `seed/ai-portfolio.json`
   (replace it when a new month's portfolio is built).
 
+## Track record
+
+`weekly-snapshot.yml` runs on Saturdays: it calls `/api/snapshot`, checks the result with
+`scripts/append-snapshot.mjs` and commits `seed/snapshots.json`. The commit says
+`[skip render]`, because a deploy wipes runtime files; on Render the list is read from
+GitHub instead (`snapshots.ts`). Each snapshot also holds the previous basket's returns,
+measured from one split-adjusted price request. Never edit old snapshots.
+
 ## UI (`src/app/page.tsx`, `src/components/crystal`)
 
 - `TopNav`, `Hero` + `MarketGlobe`, `ControlsPanel` (weights, search), `MetricCards`, `Tabs`
-- `ResultsTable`, `SectorBreakdown`, `Heatmap`, `AiPortfolio`
+- `EarningsWeek`, `ResultsTable`, `SectorBreakdown`, `Heatmap`, `AiPortfolio`, `TrackRecord`
 - `StockDrawer` with `WhatsNext`; `?ticker=NVDA` opens it directly
 - `primitives.tsx`: `ScoreRing`, `TableScroll`, chips and badges
 
