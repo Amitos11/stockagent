@@ -243,7 +243,7 @@ export function RiskBadge({
       className="risk-badge"
       style={{ color: c, borderColor: c + "45", background: c + "12" }}
       tabIndex={0}
-      aria-label={`${flags.length} risk flags`}
+      aria-label={`${flags.length} risk flag${flags.length === 1 ? "" : "s"}`}
     >
       <svg width="9" height="11" viewBox="0 0 9 11" fill="currentColor">
         <path d="M0.5 0.5h1v10h-1zM2 1h6.5l-1.8 2.2L8.5 5.5H2z" />

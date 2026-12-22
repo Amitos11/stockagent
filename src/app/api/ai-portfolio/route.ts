@@ -42,17 +42,22 @@ const MAX_PER_SECTOR = 2;
 
 const Schema = z.object({
   strategy: z.string(),
-  picks: z.array(z.object({ symbol: z.string(), weight: z.number(), reason: z.string() })),
+  strategyEn: z.string(),
+  picks: z.array(z.object({ symbol: z.string(), weight: z.number(), reason: z.string(), reasonEn: z.string() })),
 });
 
 export interface PortfolioPick {
   symbol: string; name: string; sector: string;
-  weight: number; reason: string;
+  weight: number;
+  /** Hebrew, for the owner's Telegram. */
+  reason: string;
+  /** English, for the site. Missing on portfolios built before it existed. */
+  reasonEn?: string;
   entryPrice: number | null; currency: string;
 }
 export interface Portfolio {
   month: string; builtOn: string; createdAt: number; model: string;
-  strategy: string; picks: PortfolioPick[];
+  strategy: string; strategyEn?: string; picks: PortfolioPick[];
 }
 
 // ── persistence ───────────────────────────────────────────────────────────────
@@ -122,7 +127,8 @@ From the candidate list (today's strongest stocks of every sector, one per line)
 - Weights in percent, summing to 100; no single stock above 15%.
 - Use only symbols exactly as they appear in the list. Use only the data given; don't invent facts.
 - "strategy": 2-3 sentences in Hebrew describing the portfolio's overall logic and balance.
-- Each "reason": one sentence in Hebrew citing the specific numbers that earned it a place (keep tickers/company names in English).`;
+- Each "reason": one sentence in Hebrew citing the specific numbers that earned it a place (keep tickers/company names in English).
+- "strategyEn" and each "reasonEn": the same text in plain English.`;
 
 async function build(): Promise<Portfolio | { error: string }> {
   const cands = candidates();
@@ -161,12 +167,12 @@ async function build(): Promise<Portfolio | { error: string }> {
       return {
         symbol: p.symbol, name: row.name ?? p.symbol, sector: row.sector ?? "Other",
         weight: Math.round((p.weight / total) * 1000) / 10,
-        reason: p.reason,
+        reason: p.reason, reasonEn: p.reasonEn,
         entryPrice: row.price ?? null, currency: row.currency ?? (p.symbol.endsWith(".TA") ? "ILS" : "USD"),
       };
     });
 
-    return { month: thisMonth(), builtOn: israelDate(), createdAt: Date.now(), model: MODEL, strategy: out.strategy, picks };
+    return { month: thisMonth(), builtOn: israelDate(), createdAt: Date.now(), model: MODEL, strategy: out.strategy, strategyEn: out.strategyEn, picks };
   } catch (error) {
     if (error instanceof OpenAI.AuthenticationError) return { error: "bad_key" };
     if (error instanceof OpenAI.RateLimitError) return { error: "rate_limited" };

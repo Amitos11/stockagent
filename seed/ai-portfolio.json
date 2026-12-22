@@ -12,7 +12,8 @@
    "weight": 15,
    "reason": "ציון 93, צמיחת הכנסות של 53%, שולי רווח של 59% ומכפיל רווח 14.3 מצביעים על שילוב חזק של צמיחה ורווחיות.",
    "entryPrice": 539.9,
-   "currency": "ILA"
+   "currency": "ILA",
+   "reasonEn": "A score of 93, 53% revenue growth, 59% margins and a P/E of 14.3 point to a strong mix of growth and profitability."
   },
   {
    "symbol": "FORTY.TA",
@@ -21,7 +22,8 @@
    "weight": 13.8,
    "reason": "ציון 87, צמיחת הכנסות של 30%, צמיחת רווח למניה של 55% ומכפיל רווח 3.2 תומכים בבחירה.",
    "entryPrice": 43170,
-   "currency": "ILA"
+   "currency": "ILA",
+   "reasonEn": "A score of 87, 30% revenue growth, 55% EPS growth and a P/E of 3.2 support the choice."
   },
   {
    "symbol": "META",
@@ -30,7 +32,8 @@
    "weight": 12.5,
    "reason": "צמיחת הכנסות של 26%, תחזית צמיחה של 22% לשנה הבאה ומכפיל עתידי 20.4 תומכים בחשיפה לחברה.",
    "entryPrice": 687.34,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "26% revenue growth, 22% growth forecast for next year and a forward P/E of 20.4 support owning the company."
   },
   {
    "symbol": "AVGO",
@@ -39,7 +42,8 @@
    "weight": 12.5,
    "reason": "צמיחת הכנסות של 86%, תחזית צמיחה של 56% ומכפיל עתידי 11.4 בולטים לחיוב, לצד מכפיל רווח נוכחי של 43.8.",
    "entryPrice": 350.8,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "86% revenue growth, a 56% growth forecast and a forward P/E of 11.4 stand out, alongside a current P/E of 43.8."
   },
   {
    "symbol": "HALO",
@@ -48,7 +52,8 @@
    "weight": 12.5,
    "reason": "צמיחת הכנסות של 39%, שולי רווח של 60%, מכפיל עתידי 9.5 ואפסייד חזוי של 20% תומכים בבחירה.",
    "entryPrice": 100.24,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "39% revenue growth, 60% margins, a forward P/E of 9.5 and 20% forecast upside support the choice."
   },
   {
    "symbol": "MET",
@@ -57,7 +62,8 @@
    "weight": 11.3,
    "reason": "מכפיל רווח של 10.9, מכפיל עתידי של 7.9 ואפסייד חזוי של 26% משלימים מצב פיננסי בריא.",
    "entryPrice": 88.72,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "A P/E of 10.9, a forward P/E of 7.9 and 26% forecast upside complement a healthy financial position."
   },
   {
    "symbol": "APP",
@@ -66,7 +72,8 @@
    "weight": 11.3,
    "reason": "צמיחת הכנסות של 55%, שולי רווח של 78% ותחזית צמיחה של 26% תומכים בבחירה, אף שהאפסייד החזוי הוא 5% בלבד.",
    "entryPrice": 448.53,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "55% revenue growth, 78% margins and a 26% growth forecast support the choice, although forecast upside is only 5%."
   },
   {
    "symbol": "ETSY",
@@ -75,7 +82,9 @@
    "weight": 11.3,
    "reason": "צמיחת הכנסות של 11%, מכפיל רווח של 6.8, מכפיל עתידי של 15.7 ואפסייד חזוי של 30% תומכים בחשיפה לצריכה.",
    "entryPrice": 76.02,
-   "currency": "USD"
+   "currency": "USD",
+   "reasonEn": "11% revenue growth, a P/E of 6.8, a forward P/E of 15.7 and 30% forecast upside support this consumer exposure."
   }
- ]
+ ],
+ "strategyEn": "The portfolio spreads the investment across energy, finance, technology, semiconductors, software, healthcare and consumer, favouring healthy balance sheets and a mix of growth and valuation. Four Israeli stocks were included on the strength of their data, though some have no analyst forecasts and their industries weren't specified in the list."
 }

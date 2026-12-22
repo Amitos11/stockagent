@@ -8,13 +8,16 @@ import { CompanyLogo, SectorChip, ScoreRing, TableScroll } from "./primitives";
 
 interface Pick {
   symbol: string; name: string; sector: string;
-  weight: number; reason: string;
+  weight: number; reason: string; reasonEn?: string;
   entryPrice: number | null; currency: string;
 }
 interface Portfolio {
   month: string; builtOn: string; createdAt: number; model: string;
-  strategy: string; picks: Pick[];
+  strategy: string; strategyEn?: string; picks: Pick[];
 }
+
+/** Older portfolios only have Hebrew text. */
+const HEBREW = { dir: "rtl", lang: "he" } as const;
 
 const ERRORS: Record<string, string> = {
   no_data: "Run a scan first. The portfolio is built from the latest scan results.",
@@ -137,7 +140,7 @@ export function AiPortfolio({
         </div>
       </div>
 
-      <p className="ap-strategy" dir="rtl" lang="he">{portfolio.strategy}</p>
+      <p className="ap-strategy" {...(portfolio.strategyEn ? {} : HEBREW)}>{portfolio.strategyEn ?? portfolio.strategy}</p>
 
       <TableScroll>
         <table className="results-table ap-table">
@@ -178,7 +181,7 @@ export function AiPortfolio({
                   </td>
                 </tr>,
                 <tr key={p.symbol + "-why"} className="ap-reason-row">
-                  <td colSpan={7} dir="rtl" lang="he">{p.reason}</td>
+                  <td colSpan={7} {...(p.reasonEn ? {} : HEBREW)}>{p.reasonEn ?? p.reason}</td>
                 </tr>,
               ];
             })}

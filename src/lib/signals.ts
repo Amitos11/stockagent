@@ -163,7 +163,7 @@ export function readSynthesis(s: StockRow, flags: RiskFlag[]): ReadSynthesis {
 
   const body = `${revStr}; ${omStr}; ${peStr}.${totalFlags > 0 ? ` Watch: ${flags.map((f) => f.label.toLowerCase()).join(", ")}.` : ""}`;
 
-  return { head, tone, body };
+  return { head, tone, body: body[0].toUpperCase() + body.slice(1) };
 }
 
 export function aiInsightTemplate(s: StockRow): string {
