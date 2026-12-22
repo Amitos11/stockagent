@@ -109,6 +109,8 @@ function start(symbols: string[]): Running {
     // Never cache an empty or price-only scan; small scans get a lower bar.
     const min = Math.min(20, Math.max(5, Math.floor(symbols.length / 2)));
     if (run.rows.filter(hasMinData).length >= min) store(scan);
+    // Watchlist alerts, off to the side: the scan's visitors don't wait for Telegram.
+    void import("./watch").then((w) => w.checkWatches(scan.rows)).catch((e) => console.error("[watch]", e));
     return scan;
   }).finally(() => { if (state.running === run) state.running = null; });
   state.running = run;

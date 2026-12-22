@@ -23,7 +23,9 @@ export async function GET() {
   const commands = await tg("setMyCommands", {
     commands: [
       { command: "portfolio", description: "מצב התיק שלי" },
-      { command: "help", description: "איך מעדכנים את התיק" },
+      { command: "watch", description: "מעקב אחרי ציון של מניה" },
+      { command: "unwatch", description: "הסרה מהמעקב" },
+      { command: "help", description: "איך משתמשים בבוט" },
     ],
   });
   return NextResponse.json({ ok: webhook === true, commands: commands === true });

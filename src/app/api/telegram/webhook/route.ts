@@ -2,7 +2,7 @@
  * POST /api/telegram/webhook — messages the owner sends to the bot.
  *
  * Manages the owner's holdings ("קניתי 10 NVDA ב-145", "מכרתי 5 NVDA",
- * "התיק"). Rules only — no AI, so it's free. Registered with Telegram by
+ * "התיק") and the watchlist (/watch NVDA). Rules only — no AI, so it's free. Registered with Telegram by
  * GET /api/telegram/setup.
  *
  * Security: only requests carrying the secret Telegram was given at setup
@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { webhookSecret, sendTelegram } from "@/lib/telegram";
 import { parseCommand, applyCommand, holdingsReport, loadHoldings, HELP } from "@/lib/holdings";
+import { handleWatch, parseWatch } from "@/lib/watch";
 import { getAllStocks, getStock } from "@/lib/stockCache";
 import type { StockRow } from "@/lib/types";
 
@@ -51,6 +52,8 @@ const UNKNOWN: Record<string, string> = {
 };
 
 async function handle(text: string): Promise<void> {
+  const watch = parseWatch(text);
+  if (watch) { await sendTelegram(await handleWatch(watch)); return; }
   const cmd = parseCommand(text);
   if (cmd.kind === "help") { await sendTelegram(HELP); return; }
   if (cmd.kind === "unknown") { await sendTelegram(`${UNKNOWN[cmd.reason] ?? "לא הבנתי."}\n\n${HELP}`); return; }
