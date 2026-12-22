@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { StockRow, ScanWeights } from "@/lib/types";
 import { fmtPrice } from "@/lib/formatters";
+import { downloadCsv } from "@/lib/csv";
 import { CompanyLogo, SectorChip, ScoreRing } from "./primitives";
 
 interface Pick {
@@ -28,14 +29,11 @@ function chg(entry: number | null, now?: number | null) {
   return now / entry - 1;
 }
 
-function downloadCsv(p: Portfolio) {
-  const head = ["Built on", "Symbol", "Name", "Sector", "Weight %", "Entry price", "Currency"];
-  const rows = p.picks.map((k) => [p.builtOn, k.symbol, `"${k.name.replace(/"/g, "'")}"`, k.sector, k.weight, k.entryPrice ?? "", k.currency]);
-  const csv = [head, ...rows].map((r) => r.join(",")).join("\n");
-  const a = document.createElement("a");
-  a.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
-  a.download = `stockagent-ai-portfolio-${p.builtOn}.csv`;
-  a.click();
+function exportCsv(p: Portfolio) {
+  downloadCsv(`stockagent-ai-portfolio-${p.builtOn}.csv`, [
+    ["Built on", "Symbol", "Name", "Sector", "Weight %", "Entry price", "Currency"],
+    ...p.picks.map((k) => [p.builtOn, k.symbol, k.name, k.sector, k.weight, k.entryPrice, k.currency]),
+  ]);
 }
 
 /**
@@ -189,7 +187,7 @@ export function AiPortfolio({
       </div>
 
       <div className="ap-actions">
-        <button type="button" className="ghost-btn" onClick={() => downloadCsv(portfolio)}>Download CSV</button>
+        <button type="button" className="ghost-btn" onClick={() => exportCsv(portfolio)}>Download CSV</button>
         {canBuild ? buildBtn("Rebuild portfolio") : null}
         <span className="ai-disclaimer">
           AI model portfolio for research, built from scan data. Not investment advice. You can rebuild at most once a day.

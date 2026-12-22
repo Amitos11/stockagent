@@ -5,6 +5,7 @@ import type { StockRow, ScanWeights, EarningsHistory } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { computeWeightedScore, isValuePlay } from "@/lib/scoring";
 import { buildSectorPEMap } from "@/lib/signals";
+import { downloadCsv } from "@/lib/csv";
 import { ALL_TICKERS, BUFFETT_QUOTES } from "@/lib/tickers";
 
 import { Hero }            from "@/components/crystal/Hero";
@@ -31,20 +32,14 @@ function saveWatchlist(s: Set<string>) {
 }
 
 function exportCsv(rows: StockRow[]) {
-  const headers = ["Symbol","Name","Sector","Score","Price","Day%","P/E","RevGrowth%","OpMargin%","MarketCap"];
-  const lines = rows.map((r) => [
-    r.symbol, r.name ?? "", r.sector ?? "", (r.score ?? 0).toFixed(1),
-    (r.price ?? "").toString(), (r.dayChange ?? "").toString(),
-    (r.peRatio ?? "").toString(),
-    r.revenueGrowth != null ? (r.revenueGrowth * 100).toFixed(1) : "",
-    r.operatingMargin != null ? (r.operatingMargin * 100).toFixed(1) : "",
-    (r.marketCap ?? "").toString(),
-  ].join(","));
-  const csv = [headers.join(","), ...lines].join("\n");
-  const a = document.createElement("a");
-  a.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
-  a.download = `stockagent-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
+  const pct = (v?: number | null) => (v != null ? (v * 100).toFixed(1) : "");
+  downloadCsv(`stockagent-${new Date().toISOString().slice(0, 10)}.csv`, [
+    ["Symbol", "Name", "Sector", "Score", "Price", "Currency", "Day%", "P/E", "RevGrowth%", "OpMargin%", "MarketCap"],
+    ...rows.map((r) => [
+      r.symbol, r.name, r.sector, (r.score ?? 0).toFixed(1), r.price, r.currency, r.dayChange,
+      r.peRatio, pct(r.revenueGrowth), pct(r.operatingMargin), r.marketCap,
+    ]),
+  ]);
 }
 
 export default function DashboardPage() {
