@@ -6,6 +6,7 @@ import { riskFlags, readSynthesis, aiInsightTemplate, sentimentRead } from "@/li
 import { currencySymbol, fmtPrice, fmtPct, fmtNextEarnings } from "@/lib/formatters";
 import { SectorChip, ScorePill, DayChange, WatchStar, RiskBadge, HealthDot, CompanyLogo, NO_OUTLOOK, NO_SENTIMENT } from "./primitives";
 import { otherListing } from "@/lib/tickers";
+import { ceoLink } from "@/lib/ceo";
 import { WhatsNext } from "./WhatsNext";
 
 function fmtPE(v?: number | null) { return v && v > 0 ? v.toFixed(1) : "—"; }
@@ -286,6 +287,7 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
   }, [stock.symbol]);
 
   const listing = otherListing(stock.symbol);
+  const ceo = ceoLink(detail.management?.ceo, detail.name ?? stock.name);
   const close = () => { setVisible(false); setTimeout(onClose, 280); };
 
   const range = useMemo(() => {
@@ -362,6 +364,14 @@ export function StockDrawer({ stock, weights, sectorPEMap, onClose, watched, onT
               </div>
               <p className="drawer-name">{stock.name}</p>
               {listing ? <p className="drawer-listing">{listing}</p> : null}
+              {ceo ? (
+                <p className="drawer-ceo">
+                  {ceo.label}{" "}
+                  <a href={ceo.href} target="_blank" rel="noopener" title="Search on LinkedIn">
+                    {ceo.name}<span className="sr-only"> (search on LinkedIn, opens in a new tab)</span>
+                  </a>
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="drawer-head-actions">
