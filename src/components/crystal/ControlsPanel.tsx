@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import type { ScanWeights } from "@/lib/types";
+import { DEFAULT_WEIGHTS } from "@/lib/types";
 import { TiltCard } from "./primitives";
 
 const WEIGHT_META = [
@@ -61,14 +63,20 @@ export function ControlsPanel({
   onAnalyze, analyzing, analyzeError, hasExactMatch,
 }: Props) {
   // Keep the total at 100: the other dials share the remainder in proportion
-  // to their current values (in steps of 5); rounding drift lands on the largest.
+  // (in steps of 5); rounding drift lands on the largest. Proportions come from
+  // the weights as they were before this dial started moving, not from the last
+  // step, so rounding doesn't pile up and moving a dial back undoes the change.
+  const move = useRef<{ key: keyof ScanWeights; base: ScanWeights; last: ScanWeights } | null>(null);
   const change = (key: keyof ScanWeights, val: number) => {
     const others = WEIGHT_META.map((m) => m.key).filter((k) => k !== key);
     const rest = 100 - val;
-    const sumOthers = others.reduce((s, k) => s + (weights[k] ?? 0), 0);
+    const m = move.current;
+    const base = m && m.key === key && m.last === weights ? m.base : weights;
+    const sum = (w: ScanWeights) => others.reduce((s, k) => s + w[k], 0);
     const next: ScanWeights = { ...weights, [key]: val };
+    const source = sum(base) > 0 ? base : DEFAULT_WEIGHTS;
     for (const k of others) {
-      const share = sumOthers === 0 ? 1 / others.length : (weights[k] ?? 0) / sumOthers;
+      const share = source[k] / sum(source);
       next[k] = Math.max(0, Math.round((share * rest) / 5) * 5);
     }
     const drift = rest - others.reduce((s, k) => s + next[k], 0);
@@ -76,13 +84,19 @@ export function ControlsPanel({
       const target = [...others].sort((a, b) => next[b] - next[a])[0];
       next[target] = Math.max(0, next[target] + drift);
     }
+    move.current = { key, base, last: next };
     setWeights(next);
   };
+  const isDefault = WEIGHT_META.every((m) => weights[m.key] === DEFAULT_WEIGHTS[m.key]);
 
   return (
     <TiltCard className="controls depth-2" disabled={!tilt}>
       <div className="controls-head">
         <h2 className="panel-title">Scoring weights</h2>
+        <div className="controls-actions">
+        <button type="button" className="ghost-btn" disabled={isDefault} onClick={() => setWeights(DEFAULT_WEIGHTS)}>
+          Reset to defaults
+        </button>
         <button
           className={`buffett-badge${buffett ? " on" : ""}`}
           onClick={() => setBuffett(!buffett)}
@@ -93,6 +107,7 @@ export function ControlsPanel({
           Buffett Filter
           <span className="buffett-rule num">P/E&lt;20 · D/E&lt;50</span>
         </button>
+        </div>
       </div>
       <div className="weights">
         {WEIGHT_META.map((m) => (

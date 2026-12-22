@@ -149,6 +149,7 @@ body::after { /* grain */
 /* ---------- controls panel ---------- */
 .controls { padding: 28px 30px; margin-bottom: 28px; }
 .controls-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+.controls-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .panel-title { font-family: var(--font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 .buffett-badge {
   display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 12px;

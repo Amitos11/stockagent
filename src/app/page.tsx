@@ -31,6 +31,18 @@ function saveWatchlist(s: Set<string>) {
   localStorage.setItem(WATCHLIST_KEY, JSON.stringify([...s]));
 }
 
+const WEIGHTS_KEY = "stockagent-weights-v1";
+
+/** Saved weights, or null when there are none or they don't form a valid 100%. */
+function loadWeights(): ScanWeights | null {
+  try {
+    const w = JSON.parse(localStorage.getItem(WEIGHTS_KEY) ?? "null") as ScanWeights | null;
+    const keys = Object.keys(DEFAULT_WEIGHTS) as (keyof ScanWeights)[];
+    if (!w || !keys.every((k) => Number.isFinite(w[k]) && w[k] >= 0)) return null;
+    return keys.reduce((s, k) => s + w[k], 0) === 100 ? w : null;
+  } catch { return null; }
+}
+
 function exportCsv(rows: StockRow[]) {
   const pct = (v?: number | null) => (v != null ? (v * 100).toFixed(1) : "");
   downloadCsv(`stockagent-${new Date().toISOString().slice(0, 10)}.csv`, [
@@ -55,12 +67,21 @@ export default function DashboardPage() {
   const [search, setSearch]               = useState("");
   const [heroCollapsed, setHeroCollapsed] = useState(false);
   const [watchlist, setWatchlist]         = useState<Set<string>>(new Set());
-  const [weights, setWeights]             = useState<ScanWeights>(DEFAULT_WEIGHTS);
+  const [weights, setWeightsState]        = useState<ScanWeights>(DEFAULT_WEIGHTS);
   const [analyzing, setAnalyzing]         = useState(false);
   const [analyzeError, setAnalyzeError]   = useState("");
   const [earningsMap, setEarningsMap]     = useState<Record<string, EarningsHistory>>({});
 
-  useEffect(() => { setWatchlist(loadWatchlist()); }, []);
+  useEffect(() => {
+    setWatchlist(loadWatchlist());
+    const saved = loadWeights();
+    if (saved) setWeightsState(saved);
+  }, []);
+
+  const setWeights = useCallback((w: ScanWeights) => {
+    setWeightsState(w);
+    try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* private mode */ }
+  }, []);
 
   const dailyQuote = useMemo((): [string, string] | null => {
     const day = new Date().getDate();
