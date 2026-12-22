@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 interface Props {
   market: string;
   setMarket: (v: string) => void;
@@ -18,8 +20,23 @@ export function TopNav({
   onRunScan, scanning, progress,
   resultsCount, onExportCsv,
 }: Props) {
+  // Narrow screens keep one row: the filters and export fold behind this toggle.
+  const [open, setOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!header.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <header className="topnav">
+    <header className="topnav" ref={header}>
       <div className="topnav-inner">
         <div className="brand">
           <span className="brand-orb" aria-hidden="true" />
@@ -28,6 +45,15 @@ export function TopNav({
         </div>
 
         <nav className="nav-controls" aria-label="Scan controls">
+          <button
+            className="ghost-btn nav-toggle"
+            aria-expanded={open}
+            aria-controls="nav-options"
+            onClick={() => setOpen(!open)}
+          >
+            Options
+          </button>
+          <div id="nav-options" className={`nav-options${open ? " open" : ""}`}>
           <div className="seg" role="group" aria-label="Market filter">
             {(["All", "US", "IL"] as const).map((v) => (
               <button
@@ -58,9 +84,10 @@ export function TopNav({
             </svg>
             Export CSV
           </button>
+          </div>
           <button
             className={`run-btn${scanning ? " scanning" : ""}`}
-            onClick={onRunScan}
+            onClick={() => { setOpen(false); onRunScan(); }}
             disabled={scanning}
           >
             {scanning ? (

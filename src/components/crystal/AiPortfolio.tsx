@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { StockRow, ScanWeights } from "@/lib/types";
 import { fmtPrice } from "@/lib/formatters";
 import { downloadCsv } from "@/lib/csv";
-import { CompanyLogo, SectorChip, ScoreRing } from "./primitives";
+import { CompanyLogo, SectorChip, ScoreRing, TableScroll } from "./primitives";
 
 interface Pick {
   symbol: string; name: string; sector: string;
@@ -139,7 +139,7 @@ export function AiPortfolio({
 
       <p className="ap-strategy" dir="rtl" lang="he">{portfolio.strategy}</p>
 
-      <div className="table-wrap">
+      <TableScroll>
         <table className="results-table ap-table">
           <thead>
             <tr>
@@ -184,7 +184,7 @@ export function AiPortfolio({
             })}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
 
       <div className="ap-actions">
         <button type="button" className="ghost-btn" onClick={() => exportCsv(portfolio)}>Download CSV</button>
