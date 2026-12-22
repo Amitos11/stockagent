@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { ScanWeights } from "@/lib/types";
 import { DEFAULT_WEIGHTS } from "@/lib/types";
@@ -25,6 +26,7 @@ export function Footer({ onMethod }: { onMethod: () => void }) {
       <p>Source: Yahoo Finance via yfinance. Quotes can be delayed.</p>
       <p>Scores are quantitative estimates, not investment advice.</p>
       <button type="button" className="text-btn" onClick={onMethod}>How scores work</button>
+      <Link className="text-btn" href="/api-docs">API</Link>
     </footer>
   );
 }

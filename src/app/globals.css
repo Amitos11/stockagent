@@ -576,3 +576,12 @@ input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: none;
 .track-table th:not(:first-child), .track-table td:not(:first-child) { text-align: right; }
 .track-name { color: var(--muted); }
 .track-legal { margin-top: 18px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+
+/* ---------- API docs ---------- */
+.api-docs { max-width: 760px; margin: 0 auto; padding: 40px 24px 80px; font-size: 14.5px; line-height: 1.65; color: var(--muted); }
+.api-docs h1 { margin: 18px 0 8px; font-family: var(--font-display); font-size: 30px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.api-docs h2 { margin: 32px 0 10px; font-size: 17px; font-weight: 600; color: var(--ink); }
+.api-docs pre { margin: 10px 0 14px; padding: 16px 18px; overflow-x: auto; border-radius: 13px; background: var(--glass-bg); border: 1px solid var(--glass-brd); font-family: var(--font-num); font-size: 13px; line-height: 1.6; color: var(--ink); }
+.api-docs dl > div { display: grid; grid-template-columns: 200px 1fr; gap: 4px 18px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.api-docs dt { font-family: var(--font-num); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 600px) { .api-docs dl > div { grid-template-columns: 1fr; } }
